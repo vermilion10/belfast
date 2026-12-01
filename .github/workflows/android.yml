@@ -1,0 +1,109 @@
+name: Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Build and publish the APK
+    runs-on: ubuntu-latest
+    env:
+      MIN_API: "26"
+      BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Build the admin panel
+        working-directory: admin
+        run: |
+          npm ci
+          npm run build
+
+      - name: Cross-compile the server for Android arm64
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${MIN_API}-clang"
+          test -x "$cc" || { echo "No NDK compiler at $cc"; exit 1; }
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$cc" \
+            go build -trimpath -ldflags '-s -w' \
+            -o android/app/src/main/jniLibs/arm64-v8a/libbelfast.so ./cmd/belfast
+
+      - name: Pack the game data
+        run: python3 android/scripts/pack_data.py . android/app/src/main/assets EN
+
+      - name: Decode the signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "The ANDROID_KEYSTORE_BASE64 secret is not set"; exit 1; }
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          chmod +x gradlew
+          ./gradlew assembleRelease --console=plain \
+            -PversionCode="$BUILD_NUMBER" \
+            -PversionName="build $BUILD_NUMBER ($short_sha)"
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/belfast-server-$BUILD_NUMBER.apk"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          subject="$(git log -1 --format=%s)"
+          gh release create "android-v$BUILD_NUMBER" "dist/belfast-server-$BUILD_NUMBER.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Belfast Server build $BUILD_NUMBER" \
+            --notes "Android app built from ${short_sha}: ${subject}"
+
+      - name: Remove old releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Keep the 10 newest app builds.
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("android-v"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+          while read -r tag; do
+            gh release delete "$tag" --yes --cleanup-tag
+          done
