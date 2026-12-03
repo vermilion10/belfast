@@ -70,6 +70,7 @@ export interface ArchiveMedal {
   id: number
   name: string
   hidden: boolean
+  active: boolean
   tiers: ArchiveTier[]
 }
 
@@ -121,6 +122,7 @@ export const frameKinds = [
   { type: 14, label: 'Icon', color: 'bg-[#4f7fe0]' },
   { type: 15, label: 'Chat', color: 'bg-[#2f9e5c]' },
   { type: 29, label: 'Wallpaper', color: 'bg-[#a05cc8]' },
+  { type: 31, label: 'Battle UI', color: 'bg-[#c8743a]' },
 ]
 
 // the music player's albums beyond the music_album ones, and its loop types

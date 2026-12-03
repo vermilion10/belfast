@@ -118,7 +118,7 @@
     run(`/archives/collections/${collection.id}/${step.index}`, step.claimed ? `${collection.name}: rewards from ${step.index} unclaimed` : `${collection.name}: rewards up to ${step.index} claimed`, { claimed: !step.claimed })
   }
   function toggleTier(medal: ArchiveMedal, tier: ArchiveTier, i: number) {
-    run(`/archives/medal-tiers/${tier.id}`, tier.claimed ? `${medal.name}: tiers from ${i + 1} unclaimed` : `${medal.name}: tiers up to ${i + 1} claimed`, { claimed: !tier.claimed })
+    run(`/archives/medal-tiers/${tier.id}`, tier.claimed ? `${medal.name}: tiers from ${i + 1} unclaimed` : `${medal.name}: tiers up to ${i + 1} claimed`, { claimed: !tier.claimed, force: true })
   }
   const shownTier = (medal: ArchiveMedal, display: number[]) => medal.tiers.find((tier) => display.includes(tier.id))
   function toggleShown(medal: ArchiveMedal, display: number[]) {
@@ -131,6 +131,11 @@
     const best = [...medal.tiers].reverse().find((tier) => tier.claimed)
     if (best) run('/archives/medal-display', `${medal.name} shown`, { ids: [...display, best.id] }, 'PUT')
   }
+  let medalView = $state<'active' | 'all'>('active')
+  let medalQuery = $state('')
+  const medalsShown = $derived(
+    (more?.medals ?? []).filter((medal) => (medalView === 'all' || medal.active) && (!medalQuery.trim() || (medal.name || `#${medal.id}`).toLowerCase().includes(medalQuery.trim().toLowerCase()))),
+  )
   const current = (medal: ArchiveMedal) => medal.tiers.find((tier) => !tier.claimed) ?? medal.tiers[medal.tiers.length - 1]
 
   // --- memories: a group's memories in a dialog
@@ -231,7 +236,7 @@
   <button type="button" aria-pressed={on} aria-label={label} class={['ip-tag cursor-pointer border-0 hover:shadow-[inset_0_0_0_2px_var(--color-cyan)] disabled:cursor-default disabled:opacity-50', on ? 'bg-[#2f9a55] text-white' : 'bg-white/10 text-dim']} {disabled} {onclick}>{on ? 'Yes' : 'No'}</button>
 {/snippet}
 
-{#snippet steps(items: { key: number; claimed: boolean; reached: boolean; label: string; text: string; award?: ArchiveStep['award'] }[], onclick: (i: number) => void)}
+{#snippet steps(items: { key: number; claimed: boolean; reached: boolean; label: string; text: string; award?: ArchiveStep['award'] }[], onclick: (i: number) => void, force: boolean)}
   <span class="flex flex-wrap gap-1.5">
     {#each items as item, i (item.key)}
       <button
@@ -239,8 +244,8 @@
         aria-pressed={item.claimed}
         aria-label={item.label}
         title={item.label}
-        class={['flex cursor-pointer items-center gap-1.5 rounded-[3px] border-0 px-1.5 py-1 text-white hover:shadow-[inset_0_0_0_2px_var(--color-cyan)] disabled:cursor-not-allowed disabled:opacity-40', item.claimed ? 'bg-[#2f9a55]' : 'bg-black/30']}
-        disabled={busy || (!item.claimed && !item.reached)}
+        class={['flex cursor-pointer items-center gap-1.5 rounded-[3px] border-0 px-1.5 py-1 text-white hover:shadow-[inset_0_0_0_2px_var(--color-cyan)] disabled:cursor-not-allowed disabled:opacity-40', item.claimed ? 'bg-[#2f9a55]' : 'bg-black/30', force && !item.claimed && !item.reached && 'outline-1 -outline-offset-1 outline-white/25 outline-dashed']}
+        disabled={busy || (!force && !item.claimed && !item.reached)}
         onclick={() => onclick(i)}
       >
         {#if item.award}<Icon icon={item.award.icon} rarity={item.award.rarity} ship={shipFramed(item.award.type)} name={item.award.name} count={item.award.count} size={32} label={false} />{/if}
@@ -358,6 +363,7 @@
                   {@render steps(
                     collection.steps.map((step) => ({ key: step.index, claimed: step.claimed, reached: collection.stars >= step.level, label: `${step.level} stars: ${step.award.name ?? ''} x${step.award.count}`, text: `${step.level}★`, award: step.award })),
                     (i) => toggleStep(collection, collection.steps[i]),
+                    false,
                   )}
                 </li>
               {/each}
@@ -365,18 +371,23 @@
           </section>
 
           <section aria-label="Medals" class="ip-panel overflow-hidden">
-            <div class="ip-head items-center">
+            <div class="ip-head flex-wrap items-center gap-y-2">
               <h2>Medals</h2>
+              <Seg label="Medals shown" bind:value={medalView} options={[{ value: 'active', label: 'In progress' }, { value: 'all', label: `All ${more.medals.length}` }]} />
               <span class="ml-auto text-sm text-soft">Shown <span class="num text-[19px] text-white">{more.display.length}/{more.display_max}</span></span>
+              <label class="relative basis-full">
+                <span class="sr-only">Find a medal</span>
+                <input type="search" class="ip-field h-10 w-full" placeholder="Medal" bind:value={medalQuery} />
+              </label>
             </div>
-            {#if more.medals.length === 0}
-              <p class="m-0 px-5 py-6 text-soft">No medal progress</p>
+            {#if medalsShown.length === 0}
+              <p class="m-0 px-5 py-6 text-soft">{medalView === 'active' ? 'No medal progress. Pick All to grant locked medals.' : 'No match'}</p>
             {:else}
-              <ul class="m-0 flex list-none flex-col gap-1.5 p-2.5">
-                {#each more.medals as medal (medal.id)}
+              <ul class="m-0 flex max-h-[640px] list-none flex-col gap-1.5 overflow-y-auto p-2.5">
+                {#each medalsShown as medal (medal.id)}
                   {@const tier = current(medal)}
                   {@const shown = shownTier(medal, more.display)}
-                  <li class="ip-row grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-4 px-3 py-2">
+                  <li class="ip-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
                     <span class="flex min-w-0 flex-col gap-1.5">
                       <span class="truncate">{medal.name || `#${medal.id}`}</span>
                       <span class="flex items-center gap-2">
@@ -387,6 +398,7 @@
                     {@render steps(
                       medal.tiers.map((t, i) => ({ key: t.id, claimed: t.claimed, reached: t.reached, label: `Tier ${i + 1}: ${count(t.target)}`, text: count(t.target) })),
                       (i) => toggleTier(medal, medal.tiers[i], i),
+                      true,
                     )}
                     <button
                       type="button"

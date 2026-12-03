@@ -133,6 +133,8 @@ func frameNamed(tables *lifeTables, kind, id uint32) (string, string) {
 		name = tables.chatFrames[id]
 	case game.ArchiveCover:
 		name, icon = tables.covers[id], tables.coverIcons[id]
+	case game.ArchiveCombatUI:
+		name = tables.combatUIs[id]
 	}
 	if name = strings.TrimSpace(name); name == "" {
 		name = fmt.Sprintf("#%d", id)
@@ -213,7 +215,7 @@ func (server *Server) handleArchiveDetails(r *http.Request) (any, error) {
 		reply.Frames = append(reply.Frames, archiveFrame{Type: frame.Type, ID: frame.ID, Name: name, Icon: icon, Worn: frame.Worn})
 	}
 	catalog := game.ArchiveFrameCatalog()
-	for _, kind := range []uint32{game.ArchiveIconFrame, game.ArchiveChatFrame, game.ArchiveCover} {
+	for _, kind := range []uint32{game.ArchiveIconFrame, game.ArchiveChatFrame, game.ArchiveCover, game.ArchiveCombatUI} {
 		for _, frame := range catalog[kind] {
 			name, icon := frameNamed(tables, kind, frame)
 			reply.Catalog = append(reply.Catalog, archiveFrame{Type: kind, ID: frame, Name: name, Icon: icon})
@@ -336,9 +338,10 @@ func (server *Server) handleArchiveMedalTier(r *http.Request) (any, error) {
 	}
 	type body struct {
 		Claimed bool `json:"claimed"`
+		Force   bool `json:"force"`
 	}
 	return commanderEdit(server, r, func(ctx context.Context, id uint32, b body) (bool, error) {
-		return server.Game.SetMedalClaimed(ctx, id, tier, b.Claimed)
+		return server.Game.SetMedalClaimed(ctx, id, tier, b.Claimed, b.Force)
 	})
 }
 

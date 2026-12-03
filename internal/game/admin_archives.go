@@ -400,6 +400,7 @@ type ArchiveMedalTier struct {
 type ArchiveMedal struct {
 	ID     uint32             `json:"id"`
 	Hidden bool               `json:"hidden"`
+	Active bool               `json:"active"`
 	Tiers  []ArchiveMedalTier `json:"tiers"`
 }
 
@@ -463,7 +464,8 @@ func (game *Game) AdminArchiveMedals(ctx context.Context, commanderID uint32) ([
 			active = active || row.Claimed || row.Progress > 0
 			medal.Tiers = append(medal.Tiers, row)
 		}
-		if active {
+		if len(medal.Tiers) > 0 {
+			medal.Active = active
 			list = append(list, medal)
 		}
 	}
@@ -474,7 +476,7 @@ func (game *Game) AdminArchiveMedals(ctx context.Context, commanderID uint32) ([
 // sub-medals of a complex one with it), as TrophyClaimCommand would one
 // after the other, or unclaims tier and the ones after it (with their
 // sub-medals), taking them off the profile.
-func (game *Game) SetMedalClaimed(ctx context.Context, commanderID, tier uint32, claimed bool) (bool, error) {
+func (game *Game) SetMedalClaimed(ctx context.Context, commanderID, tier uint32, claimed, force bool) (bool, error) {
 	var tiers []uint32
 	at := -1
 	for _, id := range archiveTrophies {
@@ -520,11 +522,11 @@ func (game *Game) SetMedalClaimed(ctx context.Context, commanderID, tier uint32,
 			if state.claimed[id] != 0 {
 				continue
 			}
-			if !state.tierReached(id) {
+			if !force && !state.tierReached(id) {
 				return adminRefused("tier %d isn't reached", id)
 			}
 			for _, sub := range trophySubMedals(id) {
-				if state.info(sub).GetProgress() >= medalTemplates[sub].TargetNum {
+				if force || state.info(sub).GetProgress() >= medalTemplates[sub].TargetNum {
 					if err := claim(sub); err != nil {
 						return err
 					}
@@ -605,6 +607,7 @@ const (
 	ArchiveIconFrame = dropTypeIconFrame
 	ArchiveChatFrame = dropTypeChatFrame
 	ArchiveCover     = dropTypeCover
+	ArchiveCombatUI  = dropTypeCombatUI
 )
 
 // ArchiveFrame is a frame or wallpaper the commander owns.
@@ -622,6 +625,14 @@ func attireTable(kind uint32) map[uint32]struct{} {
 		return chatFrames
 	case dropTypeCover:
 		return covers
+	case dropTypeCombatUI:
+		locked := make(map[uint32]struct{}, len(combatUIs))
+		for id, config := range combatUIs {
+			if config.IsUnlock != 0 {
+				locked[id] = struct{}{}
+			}
+		}
+		return locked
 	}
 	return nil
 }
@@ -630,7 +641,7 @@ func attireTable(kind uint32) map[uint32]struct{} {
 // there is (the default 0 aside), by kind.
 func ArchiveFrameCatalog() map[uint32][]uint32 {
 	catalog := map[uint32][]uint32{}
-	for _, kind := range []uint32{dropTypeIconFrame, dropTypeChatFrame, dropTypeCover} {
+	for _, kind := range []uint32{dropTypeIconFrame, dropTypeChatFrame, dropTypeCover, dropTypeCombatUI} {
 		for id := range attireTable(kind) {
 			if id != defaultAppearance {
 				catalog[kind] = append(catalog[kind], id)
@@ -653,7 +664,7 @@ func (game *Game) AdminArchiveFrames(ctx context.Context, commanderID uint32) ([
 	if err != nil {
 		return nil, err
 	}
-	worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover}
+	worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover, dropTypeCombatUI: shown.BattleUi}
 	list := []ArchiveFrame{}
 	for _, row := range rows {
 		if attireTable(row.DropType) == nil {
@@ -696,6 +707,8 @@ func (tx *Tx) wearAttire(kind, id uint32) error {
 		return tx.SetIconFrame(tx.ctx, db.SetIconFrameParams{CommanderID: tx.commanderID, IconFrame: id})
 	case dropTypeChatFrame:
 		return tx.SetChatFrame(tx.ctx, db.SetChatFrameParams{CommanderID: tx.commanderID, ChatFrame: id})
+	case dropTypeCombatUI:
+		return tx.SetBattleUI(tx.ctx, db.SetBattleUIParams{CommanderID: tx.commanderID, BattleUi: id})
 	}
 	return tx.SetCover(tx.ctx, db.SetCoverParams{CommanderID: tx.commanderID, Cover: id})
 }
@@ -718,7 +731,7 @@ func (game *Game) RemoveArchiveFrame(ctx context.Context, commanderID, kind, id 
 		if err != nil {
 			return err
 		}
-		worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover}
+		worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover, dropTypeCombatUI: shown.BattleUi}
 		if worn[kind] == id {
 			return tx.wearAttire(kind, defaultAppearance)
 		}
