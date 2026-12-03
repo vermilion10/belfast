@@ -7,6 +7,7 @@ An Android app that runs the Belfast server on a phone, so other devices on the 
 - Runs Belfast as a foreground service, with a notification and a Stop action. It keeps a wake lock and a Wi-Fi lock while running.
 - Bundles the EN game data and extracts it on first start or when a new build changes it.
 - Shows the address clients should connect to, plus a live server log.
+- Has a console for common admin tasks (giving resources, ships and items, mail, kicking, unlocking the cruise pass) with a built-in cheatsheet of its commands. It talks to the local admin panel, so it works whether or not the panel is open to other devices.
 - Opens the admin panel on `http://127.0.0.1:8081`. It can optionally be reachable from other devices, which requires a password.
 - Imports and exports the server database, so an account can move between this app and a PC server.
 - Checks this repository's releases for newer builds and offers to download them.

@@ -7,18 +7,33 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.content.res.ColorStateList;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.Switch;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,6 +48,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -49,12 +66,22 @@ public class MainActivity extends Activity {
     private TextView status;
     private EditText portField;
     private EditText passwordField;
-    private CheckBox adminRemote;
+    private CompoundButton adminRemote;
     private Button startButton;
     private Button stopButton;
     private TextView logView;
     private ScrollView logScroll;
     private String shownLog = "";
+    private Button logTab;
+    private Button consoleTab;
+    private LinearLayout consolePane;
+    private TextView consoleView;
+    private ScrollView consoleScroll;
+    private EditText commandField;
+    private final StringBuilder consoleText = new StringBuilder();
+    private final ExecutorService commands = Executors.newSingleThreadExecutor();
+    private CommandConsole console;
+    private String consolePassword;
 
     private final Runnable refresher = new Runnable() {
         @Override
@@ -190,115 +217,416 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    protected void onDestroy() {
+        commands.shutdownNow();
+        super.onDestroy();
+    }
+
+    private static final int COLOR_CARD = 0xE014182A;
+    private static final int COLOR_PANEL = 0xFF0D1018;
+    private static final int COLOR_FIELD = 0xFF1E2230;
+    private static final int COLOR_CYAN = 0xFF2FB9F2;
+    private static final int COLOR_RED = 0xFFE4524A;
+    private static final int COLOR_GREY = 0xFF3A3F4C;
+    private static final int COLOR_GREEN = 0xFF4CD07D;
+    private static final int COLOR_TEXT = 0xFFFFFFFF;
+    private static final int COLOR_SOFT = 0xFFC9D2E3;
+    private static final int COLOR_DIM = 0xFF8A95AD;
+
+    private View statusDot;
+    private TextView statusTitle;
+    private LinearLayout settingsCard;
+    private LinearLayout headerRow;
+    private LinearLayout statusCard;
+    private boolean typingCommand;
+
     private View buildLayout() {
-        int pad = dp(16);
+        getWindow().setStatusBarColor(0xFF2C3550);
+        getWindow().setNavigationBarColor(0xFF171C2B);
+        int pad = dp(14);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);
-        root.setFitsSystemWindows(true);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setFitsSystemWindows(true);
+        frame.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF2C3550, 0xFF171C2B}));
+        frame.addView(root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            boolean keyboard;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                keyboard = insets.isVisible(WindowInsets.Type.ime());
+            } else {
+                keyboard = insets.getSystemWindowInsetBottom() > dp(160);
+            }
+            boolean typing = keyboard && commandField != null && commandField.hasFocus();
+            if (typing != typingCommand) {
+                typingCommand = typing;
+                v.post(this::applyCompact);
+            }
+            return v.onApplyWindowInsets(insets);
+        });
 
-        TextView title = new TextView(this);
-        title.setText("Belfast Server " + BuildConfig.VERSION_NAME);
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        headerRow = header;
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("Belfast Server", 24, COLOR_TEXT, true);
+        header.addView(title);
+        TextView version = text(BuildConfig.VERSION_NAME, 12, COLOR_SOFT, true);
+        version.setPadding(dp(10), dp(3), dp(10), dp(3));
+        version.setBackground(rounded(0xFF1E2026, dp(12)));
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        versionParams.leftMargin = dp(10);
+        header.addView(version, versionParams);
+        View spacer = new View(this);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        header.addView(iconButton("\u21BB", "Check for updates", v -> checkForUpdate(true)));
+        root.addView(header);
 
-        status = new TextView(this);
-        status.setTextSize(15);
-        status.setPadding(0, dp(8), 0, dp(8));
-        root.addView(status);
-
-        portField = new EditText(this);
-        portField.setHint("Game port");
-        portField.setInputType(InputType.TYPE_CLASS_NUMBER);
-        portField.setText(String.valueOf(prefs.getInt(BelfastService.PREF_PORT, BelfastService.DEFAULT_PORT)));
-        root.addView(labeled("Game port (1024 or higher)", portField));
-
-        passwordField = new EditText(this);
-        passwordField.setHint("Admin panel password");
-        passwordField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        passwordField.setText(prefs.getString(BelfastService.PREF_PASSWORD, ""));
-        root.addView(labeled("Admin panel password", passwordField));
-
-        adminRemote = new CheckBox(this);
-        adminRemote.setText("Admin panel reachable from other devices");
-        adminRemote.setChecked(prefs.getBoolean(BelfastService.PREF_ADMIN_REMOTE, false));
-        root.addView(adminRemote);
+        statusCard = card();
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusDot = new View(this);
+        statusRow.addView(statusDot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        statusTitle = text("", 18, COLOR_TEXT, true);
+        LinearLayout.LayoutParams statusTitleParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusTitleParams.leftMargin = dp(10);
+        statusRow.addView(statusTitle, statusTitleParams);
+        statusCard.addView(statusRow);
+        status = text("", 14, COLOR_SOFT, false);
+        status.setPadding(0, dp(6), 0, 0);
+        status.setTextIsSelectable(true);
+        statusCard.addView(status);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        startButton = button("Start", v -> startServer());
-        stopButton = button("Stop", v -> stopServer());
+        startButton = button("Start", COLOR_CYAN, v -> startServer());
+        stopButton = button("Stop", COLOR_RED, v -> stopServer());
         row.addView(startButton, weight());
         row.addView(stopButton, weight());
-        root.addView(row);
+        statusCard.addView(row, topMargin(dp(12)));
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(button("Admin panel", v -> openAdmin()), weight());
-        row2.addView(button("Import DB", v -> importDatabase()), weight());
-        row2.addView(button("Export DB", v -> exportDatabase()), weight());
-        root.addView(row2);
+        row2.addView(button("Admin panel", COLOR_GREY, v -> openAdmin()), weight());
+        row2.addView(button("Import DB", COLOR_GREY, v -> importDatabase()), weight());
+        row2.addView(button("Export DB", COLOR_GREY, v -> exportDatabase()), weight());
+        statusCard.addView(row2, topMargin(dp(8)));
+        root.addView(statusCard, topMargin(dp(12)));
 
-        root.addView(button("Check for updates", v -> checkForUpdate(true)));
+        settingsCard = card();
+        settingsCard.addView(text("SETTINGS", 11, COLOR_DIM, true));
+        portField = field("8080");
+        portField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        portField.setText(String.valueOf(prefs.getInt(BelfastService.PREF_PORT, BelfastService.DEFAULT_PORT)));
+        settingsCard.addView(labeled("Game port (1024 or higher)", portField), topMargin(dp(8)));
+        passwordField = field("None, the panel stays on this phone");
+        passwordField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordField.setText(prefs.getString(BelfastService.PREF_PASSWORD, ""));
+        settingsCard.addView(labeled("Admin panel password", passwordField), topMargin(dp(8)));
+        Switch remote = new Switch(this);
+        remote.setText("Admin panel reachable from other devices");
+        remote.setTextColor(COLOR_SOFT);
+        remote.setTextSize(14);
+        ColorStateList thumb = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{COLOR_CYAN, 0xFFB1B5BD});
+        ColorStateList track = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x882FB9F2, 0x55FFFFFF});
+        remote.setThumbTintList(thumb);
+        remote.setTrackTintList(track);
+        remote.setChecked(prefs.getBoolean(BelfastService.PREF_ADMIN_REMOTE, false));
+        adminRemote = remote;
+        settingsCard.addView(remote, topMargin(dp(10)));
+        root.addView(settingsCard, topMargin(dp(10)));
 
-        logView = new TextView(this);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tabs.setBackground(rounded(0xE01E2128, dp(24)));
+        logTab = tab("Server log", v -> showConsole(false));
+        consoleTab = tab("Console", v -> showConsole(true));
+        tabs.addView(logTab, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        tabs.addView(consoleTab, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        root.addView(tabs, topMargin(dp(12)));
+
+        logView = text("", 11, 0xFFD5DCEA, false);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextSize(11);
         logView.setTextIsSelectable(true);
+        logView.setDefaultFocusHighlightEnabled(false);
         logScroll = new ScrollView(this);
+        logScroll.setPadding(dp(10), dp(8), dp(10), dp(8));
+        logScroll.setBackground(rounded(COLOR_PANEL, dp(10)));
         logScroll.addView(logView);
-        LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         logParams.topMargin = dp(8);
         root.addView(logScroll, logParams);
-        return root;
+
+        consolePane = new LinearLayout(this);
+        consolePane.setOrientation(LinearLayout.VERTICAL);
+        consoleView = text("", 12, 0xFFD5DCEA, false);
+        consoleView.setTypeface(Typeface.MONOSPACE);
+        consoleView.setTextIsSelectable(true);
+        consoleView.setDefaultFocusHighlightEnabled(false);
+        consoleText.append("Type a command, or tap Cheatsheet. help lists them all.\n");
+        consoleView.setText(consoleText);
+        consoleScroll = new ScrollView(this);
+        consoleScroll.setPadding(dp(10), dp(8), dp(10), dp(8));
+        consoleScroll.setBackground(rounded(COLOR_PANEL, dp(10)));
+        consoleScroll.addView(consoleView);
+        consolePane.addView(consoleScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        commandField = field("Command, for example gems 1000");
+        commandField.setSingleLine(true);
+        commandField.setTypeface(Typeface.MONOSPACE);
+        commandField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        commandField.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        commandField.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_SEND || enter) {
+                runCommand();
+                return true;
+            }
+            return false;
+        });
+        LinearLayout commandRow = new LinearLayout(this);
+        commandRow.setOrientation(LinearLayout.HORIZONTAL);
+        commandRow.setGravity(Gravity.CENTER_VERTICAL);
+        commandRow.addView(commandField, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        Button run = button("Run", COLOR_CYAN, v -> runCommand());
+        LinearLayout.LayoutParams runParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
+        runParams.leftMargin = dp(8);
+        commandRow.addView(run, runParams);
+        consolePane.addView(commandRow, topMargin(dp(8)));
+
+        LinearLayout consoleButtons = new LinearLayout(this);
+        consoleButtons.setOrientation(LinearLayout.HORIZONTAL);
+        consoleButtons.addView(button("Cheatsheet", COLOR_GREY, v -> showCheatsheet()), weight());
+        consoleButtons.addView(button("Clear", COLOR_GREY, v -> clearConsole()), weight());
+        consolePane.addView(consoleButtons, topMargin(dp(6)));
+        LinearLayout.LayoutParams consoleParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        consoleParams.topMargin = dp(8);
+        root.addView(consolePane, consoleParams);
+
+        showConsole(prefs.getBoolean(PREF_CONSOLE, false));
+        return frame;
+    }
+
+    private static final String PREF_CONSOLE = "console_open";
+
+    private void applyCompact() {
+        int shown = typingCommand ? View.GONE : View.VISIBLE;
+        headerRow.setVisibility(shown);
+        statusCard.setVisibility(shown);
+        settingsCard.setVisibility(typingCommand || BelfastService.isRunning() ? View.GONE : View.VISIBLE);
+    }
+
+    private void showConsole(boolean open) {
+        logScroll.setVisibility(open ? View.GONE : View.VISIBLE);
+        consolePane.setVisibility(open ? View.VISIBLE : View.GONE);
+        styleTab(logTab, !open);
+        styleTab(consoleTab, open);
+        prefs.edit().putBoolean(PREF_CONSOLE, open).apply();
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(radius);
+        return shape;
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(14));
+        card.setBackground(rounded(COLOR_CARD, dp(12)));
+        card.setElevation(dp(4));
+        return card;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+        return view;
+    }
+
+    private EditText field(String hint) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setTextColor(COLOR_TEXT);
+        field.setHintTextColor(0xFF6B7386);
+        field.setTextSize(15);
+        field.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable shape = rounded(COLOR_FIELD, dp(8));
+        shape.setStroke(dp(1), 0x26FFFFFF);
+        field.setBackground(shape);
+        return field;
+    }
+
+    private LinearLayout.LayoutParams topMargin(int margin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = margin;
+        return params;
     }
 
     private View labeled(String label, View field) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView text = new TextView(this);
-        text.setText(label);
-        text.setTextSize(12);
+        TextView text = text(label, 12, COLOR_DIM, false);
+        text.setPadding(dp(2), 0, 0, dp(4));
         box.addView(text);
         box.addView(field);
         return box;
     }
 
-    private Button button(String text, View.OnClickListener listener) {
+    private Button button(String text, int color, View.OnClickListener listener) {
         Button button = new Button(this);
         button.setText(text);
         button.setAllCaps(false);
+        button.setTextColor(COLOR_TEXT);
+        button.setTextSize(15);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setStateListAnimator(null);
+        button.setMinHeight(dp(46));
+        button.setMinimumHeight(dp(46));
+        button.setPadding(dp(14), 0, dp(14), 0);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), rounded(color, dp(8)), null));
         button.setOnClickListener(listener);
         return button;
     }
 
+    private Button tab(String text, View.OnClickListener listener) {
+        Button tab = button(text, 0x00000000, listener);
+        tab.setMinHeight(0);
+        tab.setMinimumHeight(0);
+        return tab;
+    }
+
+    private void styleTab(Button tab, boolean selected) {
+        tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30FFFFFF), rounded(selected ? 0xFFFFFFFF : 0x00000000, dp(20)), null));
+        tab.setTextColor(selected ? 0xFF2A2E36 : COLOR_TEXT);
+    }
+
+    private Button iconButton(String glyph, String description, View.OnClickListener listener) {
+        Button button = button(glyph, 0xE01E2026, listener);
+        button.setContentDescription(description);
+        button.setTextSize(20);
+        button.setPadding(0, 0, 0, 0);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(0xE01E2026);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), circle, null));
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        button.setMinWidth(dp(42));
+        button.setMinimumWidth(dp(42));
+        return button;
+    }
+
     private LinearLayout.LayoutParams weight() {
-        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        params.leftMargin = dp(3);
+        params.rightMargin = dp(3);
+        return params;
     }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private void runCommand() {
+        String line = commandField.getText().toString();
+        if (line.trim().isEmpty()) {
+            return;
+        }
+        commandField.setText("");
+        String password = prefs.getString(BelfastService.PREF_PASSWORD, "");
+        if (console == null || !password.equals(consolePassword)) {
+            console = new CommandConsole(BelfastService.ADMIN_PORT, password);
+            consolePassword = password;
+        }
+        CommandConsole target = console;
+        commands.execute(() -> target.run(line, text -> handler.post(() -> printConsole(text))));
+    }
+
+    private void printConsole(String text) {
+        consoleText.append(text).append('\n');
+        if (consoleText.length() > 60000) {
+            consoleText.delete(0, consoleText.length() - 50000);
+        }
+        consoleView.setText(consoleText);
+        consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void clearConsole() {
+        consoleText.setLength(0);
+        consoleView.setText("");
+    }
+
+    private void showCheatsheet() {
+        CharSequence[] items = new CharSequence[CommandConsole.CHEATSHEET.length];
+        for (int i = 0; i < items.length; i++) {
+            String command = CommandConsole.CHEATSHEET[i][0];
+            SpannableString item = new SpannableString(command + "\n" + CommandConsole.CHEATSHEET[i][1]);
+            int end = command.length();
+            item.setSpan(new TypefaceSpan("monospace"), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setSpan(new StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setSpan(new ForegroundColorSpan(COLOR_CYAN), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setSpan(new ForegroundColorSpan(COLOR_SOFT), end, item.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setSpan(new RelativeSizeSpan(0.85f), end, item.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            items[i] = item;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Commands")
+                .setItems(items, (dialog, which) -> {
+                    String template = CommandConsole.CHEATSHEET[which][0];
+                    int cut = template.indexOf(" <");
+                    int optional = template.indexOf(" [");
+                    if (cut < 0 || (optional >= 0 && optional < cut)) {
+                        cut = optional;
+                    }
+                    String prefix = cut < 0 ? template : template.substring(0, cut) + " ";
+                    showConsole(true);
+                    commandField.setText(prefix);
+                    commandField.setSelection(prefix.length());
+                    commandField.requestFocus();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
     private void refresh() {
         boolean running = BelfastService.isRunning();
         String address = BelfastService.serverAddress();
+        int dot;
         if (running && !address.isEmpty()) {
-            status.setText("Running. Clients connect to " + address
+            statusTitle.setText("Running");
+            status.setText("Clients connect to " + address
                     + "\nAdmin panel: http://127.0.0.1:" + BelfastService.ADMIN_PORT);
+            dot = COLOR_GREEN;
         } else if (running) {
-            status.setText("Starting...");
+            statusTitle.setText("Starting");
+            status.setText("Starting the server...");
+            dot = 0xFFFF9F2E;
         } else {
             String lan = BelfastService.lanAddress();
-            status.setText("Stopped. Wi-Fi address: " + (lan != null ? lan : "not connected"));
+            statusTitle.setText("Stopped");
+            status.setText("Wi-Fi address: " + (lan != null ? lan : "not connected"));
+            dot = 0xFF6B7386;
         }
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(dot);
+        statusDot.setBackground(circle);
         startButton.setEnabled(!running);
         stopButton.setEnabled(running);
-        portField.setEnabled(!running);
-        passwordField.setEnabled(!running);
-        adminRemote.setEnabled(!running);
+        startButton.setAlpha(running ? 0.4f : 1f);
+        stopButton.setAlpha(running ? 1f : 0.4f);
+        applyCompact();
 
         String text = BelfastService.logText();
         if (!text.equals(shownLog)) {
