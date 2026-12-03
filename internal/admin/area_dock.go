@@ -262,25 +262,28 @@ type shipDetailJSON struct {
 	ExpNext uint32 `json:"exp_next"`
 	ExpMax  uint32 `json:"exp_max"`
 	// exp_max at each level from 1 to level_cap
-	ExpMaxes    []uint32       `json:"exp_maxes"`
-	MaxLevel    uint32         `json:"max_level"`
-	LevelCap    uint32         `json:"level_cap"`
-	Intimacy    uint32         `json:"intimacy"`
-	IntimacyMax uint32         `json:"intimacy_max"`
-	Energy      uint32         `json:"energy"`
-	EnergyMax   uint32         `json:"energy_max"`
-	Propose     uint32         `json:"propose"`
-	Group       uint32         `json:"group"`
-	DefaultSkin uint32         `json:"default_skin"`
-	Stars       []shipStarJSON `json:"stars"`
-	Skins       []namedRef     `json:"skins"`
-	Retrofit    *retrofitJSON  `json:"retrofit"`
-	Fleets      []shipFleet    `json:"fleets"`
-	Slot        uint32         `json:"slot"`
-	Skills      []shipSkill    `json:"skills"`
-	Gear        []gearSlot     `json:"gear"`
-	Stats       []shipStat     `json:"stats"`
-	InChapter   bool           `json:"in_chapter"`
+	ExpMaxes     []uint32       `json:"exp_maxes"`
+	MaxLevel     uint32         `json:"max_level"`
+	LevelCap     uint32         `json:"level_cap"`
+	Intimacy     uint32         `json:"intimacy"`
+	IntimacyMax  uint32         `json:"intimacy_max"`
+	Energy       uint32         `json:"energy"`
+	EnergyMax    uint32         `json:"energy_max"`
+	Propose      uint32         `json:"propose"`
+	Group        uint32         `json:"group"`
+	DefaultSkin  uint32         `json:"default_skin"`
+	Stars        []shipStarJSON `json:"stars"`
+	Skins        []namedRef     `json:"skins"`
+	Retrofit     *retrofitJSON  `json:"retrofit"`
+	Fleets       []shipFleet    `json:"fleets"`
+	Slot         uint32         `json:"slot"`
+	Skills       []shipSkill    `json:"skills"`
+	Gear         []gearSlot     `json:"gear"`
+	Augment      *augmentJSON   `json:"augment"`
+	AugmentFits  []augmentJSON  `json:"augment_fits"`
+	AugmentKinds []augmentJSON  `json:"augment_kinds"`
+	Stats        []shipStat     `json:"stats"`
+	InChapter    bool           `json:"in_chapter"`
 }
 
 type shipStarJSON struct {
@@ -323,6 +326,17 @@ type gearSlot struct {
 	Equip  *gearRef  `json:"equip"`
 	SkinID uint32    `json:"skin_id"`
 	Fits   []gearRef `json:"fits"`
+	Levels []gearRef `json:"levels"`
+}
+
+type augmentJSON struct {
+	ID         uint32 `json:"id"`
+	TemplateID uint32 `json:"template_id"`
+	Name       string `json:"name"`
+	Icon       string `json:"icon,omitempty"`
+	Rarity     uint32 `json:"rarity"`
+	Plus       uint32 `json:"plus"`
+	Unique     bool   `json:"unique"`
 }
 
 type shipStat struct {
@@ -422,8 +436,39 @@ func (server *Server) shipDetail(r *http.Request, commanderID, shipID uint32) (a
 			}
 			return a.Plus > b.Plus
 		})
+		for _, id := range slot.Chain {
+			ref := equip(id)
+			ref.Count = 0
+			gear.Levels = append(gear.Levels, ref)
+		}
 		out.Gear = append(out.Gear, gear)
 	}
+	players, err := loadPlayerTables()
+	if err != nil {
+		return nil, err
+	}
+	augment := func(row game.ShipAugment) augmentJSON {
+		config := players.spweapons[row.TemplateID]
+		return augmentJSON{ID: row.UID, TemplateID: row.TemplateID, Name: config.Name, Icon: config.Icon, Rarity: config.Rarity, Plus: max(config.Level, 1) - 1, Unique: config.Unique != 0}
+	}
+	if detail.Augment != nil {
+		worn := augment(*detail.Augment)
+		out.Augment = &worn
+	}
+	out.AugmentFits, out.AugmentKinds = []augmentJSON{}, []augmentJSON{}
+	for _, row := range detail.AugmentFits {
+		out.AugmentFits = append(out.AugmentFits, augment(row))
+	}
+	for _, id := range detail.AugmentKinds {
+		out.AugmentKinds = append(out.AugmentKinds, augment(game.ShipAugment{TemplateID: id}))
+	}
+	sort.SliceStable(out.AugmentKinds, func(i, j int) bool {
+		a, b := out.AugmentKinds[i], out.AugmentKinds[j]
+		if a.Unique != b.Unique {
+			return a.Unique
+		}
+		return a.Rarity > b.Rarity
+	})
 	for _, stat := range detail.Stats {
 		out.Stats = append(out.Stats, shipStat(stat))
 	}
@@ -438,19 +483,22 @@ func (server *Server) handleEditShip(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var body struct {
-		TemplateID *uint32           `json:"template_id"`
-		Level      *uint32           `json:"level"`
-		Exp        *uint32           `json:"exp"`
-		Intimacy   *uint32           `json:"intimacy"`
-		Energy     *uint32           `json:"energy"`
-		Locked     *bool             `json:"locked"`
-		Propose    *bool             `json:"propose"`
-		SkinID     *uint32           `json:"skin_id"`
-		Retrofit   *bool             `json:"retrofit"`
-		Fleet      *uint32           `json:"fleet"`
-		Slot       uint32            `json:"slot"`
-		Skills     map[uint32]uint32 `json:"skills"`
-		Gear       map[uint32]uint32 `json:"gear"`
+		TemplateID      *uint32           `json:"template_id"`
+		Level           *uint32           `json:"level"`
+		Exp             *uint32           `json:"exp"`
+		Intimacy        *uint32           `json:"intimacy"`
+		Energy          *uint32           `json:"energy"`
+		Locked          *bool             `json:"locked"`
+		Propose         *bool             `json:"propose"`
+		SkinID          *uint32           `json:"skin_id"`
+		Retrofit        *bool             `json:"retrofit"`
+		Fleet           *uint32           `json:"fleet"`
+		Slot            uint32            `json:"slot"`
+		Skills          map[uint32]uint32 `json:"skills"`
+		Gear            map[uint32]uint32 `json:"gear"`
+		GearPlus        map[uint32]uint32 `json:"gear_plus"`
+		Augment         *uint32           `json:"augment"`
+		AugmentTemplate uint32            `json:"augment_template"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		return nil, err
@@ -459,6 +507,7 @@ func (server *Server) handleEditShip(r *http.Request) (any, error) {
 		TemplateID: body.TemplateID, Level: body.Level, Exp: body.Exp, Intimacy: body.Intimacy, Energy: body.Energy,
 		Locked: body.Locked, Propose: body.Propose, SkinID: body.SkinID, Retrofit: body.Retrofit, Fleet: body.Fleet,
 		Slot: body.Slot, Skills: body.Skills, Gear: body.Gear,
+		GearPlus: body.GearPlus, Augment: body.Augment, AugmentTemplate: body.AugmentTemplate,
 	}
 	if _, err := server.Game.EditShip(r.Context(), commanderID, shipID, edit); err != nil {
 		return nil, err

@@ -21,6 +21,9 @@
   let statusModal = $state<Modal>()
   let skillsModal = $state<Modal>()
   let metaModal = $state<Modal>()
+  let gearModal = $state<Modal>()
+  let augmentModal = $state<Modal>()
+  let plus = $state(0)
   let picker = $state<Picker>()
   let open: Modal | undefined
 
@@ -60,6 +63,23 @@
 
   export function gear(pos: number) {
     gearPos = pos
+    const held = ship.gear.find((g) => g.pos === pos)
+    if (!held?.equip) {
+      tick().then(() => picker?.show())
+      return
+    }
+    plus = held.equip.plus
+    open = gearModal
+    gearModal?.show()
+  }
+
+  export function augment() {
+    open = augmentModal
+    augmentModal?.show()
+  }
+
+  function changeGear() {
+    gearModal?.close()
     tick().then(() => picker?.show())
   }
 
@@ -144,6 +164,9 @@
     open = undefined
     save.mutate({ gear: { [gearPos]: item.id } })
   }
+
+  const levels = $derived(slotGear?.levels ?? [])
+  const augmentName = (a: { name: string; plus: number; template_id: number }) => `${a.name || 'Augment ' + a.template_id}${a.plus ? ' +' + a.plus : ''}`
 
   const dark = 'h-12 w-full min-w-0 rounded border-0 bg-black/35 px-3.5 text-lg text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)] focus:shadow-[inset_0_0_0_2px_var(--color-cyan)] focus:outline-none disabled:bg-black/20 disabled:text-dim'
   const field = 'flex min-w-0 flex-col gap-1.5 text-[15px] text-soft'
@@ -320,3 +343,86 @@
 
 <Picker
   bind:this={picker} trigger={false} label="Slot {gearPos}" items={gearItems} placeholder="Gear name or id" value={slotGear?.equip?.id ?? 0} onselect={pickGear} />
+
+<Modal bind:this={gearModal} title="{ship.name}: slot {gearPos}">
+  {#if slotGear?.equip}
+    {@const equip = slotGear.equip}
+    <form class="flex flex-col gap-3.5" onsubmit={(e) => (e.preventDefault(), plus !== equip.plus && save.mutate({ gear_plus: { [gearPos]: plus } }))}>
+      <div class="flex items-center gap-3">
+        <Icon icon={levels[plus]?.icon ?? equip.icon ?? ''} rarity={levels[plus]?.rarity ?? equip.rarity ?? 1} size={64} count={plus ? `+${plus}` : undefined} name={equip.name} label={false} />
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="truncate text-lg">{equip.name || `#${equip.id}`}</span>
+          <span class="text-[15px] text-soft">Now <span class="num text-xl text-white">+{equip.plus}</span>{#if levels.length}<span class="text-dim"> · up to </span><span class="num text-xl text-white">+{levels.length - 1}</span>{/if}</span>
+        </div>
+      </div>
+      {#if levels.length > 1}
+        <div class={field}>
+          <span>Enhancement</span>
+          <div class="flex items-center gap-2.5">
+            <div class="min-w-0 flex-1"><Stepper label="Enhancement" bind:value={plus} min={0} max={levels.length - 1} /></div>
+            <button type="button" class="ip-btn2 ip-sm" onclick={() => (plus = levels.length - 1)}>Max</button>
+          </div>
+        </div>
+        <span class="text-[13px] text-dim">Sets the piece in this slot to the chosen level. The depot is not charged.</span>
+      {:else}
+        <span class="text-[15px] text-dim">This equipment can't be enhanced.</span>
+      {/if}
+      <div class="flex flex-wrap justify-end gap-2.5">
+        <button type="button" class="ip-btn2 h-12" onclick={changeGear}>Change equipment</button>
+        <button type="submit" class="ip-btn h-12" disabled={save.isPending || plus === equip.plus || levels.length < 2}>Save</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<Modal bind:this={augmentModal} title="{ship.name}: augment">
+  <div class="flex flex-col gap-3.5">
+    <div class="flex items-center gap-3">
+      {#if ship.augment}
+        <Icon icon={ship.augment.icon ?? ''} rarity={ship.augment.rarity} size={64} name={ship.augment.name} label={false} />
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="truncate text-lg">{augmentName(ship.augment)}</span>
+          {#if ship.augment.unique}<span class="ip-tag self-start bg-[#8a6a1c] text-white">UNIQUE</span>{/if}
+        </div>
+        <button type="button" class="ip-btn2 ip-sm" disabled={save.isPending} onclick={() => save.mutate({ augment: 0 })}>Unequip</button>
+      {:else}
+        <span class="text-base text-dim">No augment equipped.</span>
+      {/if}
+    </div>
+
+    <section class="flex flex-col gap-2">
+      <h3 class="ip-sub m-0">In the bag, fits {ship.name}</h3>
+      {#if ship.augment_fits.length}
+        <ul class="m-0 grid max-h-[220px] list-none grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-1.5 overflow-y-auto p-0">
+          {#each ship.augment_fits as fit (fit.id)}
+            <li>
+              <button type="button" class="flex w-full cursor-pointer items-center gap-2.5 rounded border-0 bg-white/6 p-1.5 text-left text-white hover:bg-white/12 disabled:opacity-50" disabled={save.isPending} onclick={() => save.mutate({ augment: fit.id })}>
+                <Icon icon={fit.icon ?? ''} rarity={fit.rarity} size={44} name={fit.name} label={false} />
+                <span class="min-w-0 flex-1 truncate text-[15px]">{augmentName(fit)}</span>
+                {#if fit.unique}<span class="ip-tag bg-[#8a6a1c] text-white">UNIQUE</span>{/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <span class="text-[15px] text-dim">No augment in the bag fits this ship.</span>
+      {/if}
+    </section>
+
+    <section class="flex flex-col gap-2">
+      <h3 class="ip-sub m-0">Grant and equip a new one</h3>
+      <span class="text-[13px] text-dim">Only augments this hull can wear are listed. Unique augments appear only for their own ship.</span>
+      <ul class="m-0 grid max-h-[260px] list-none grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-1.5 overflow-y-auto p-0">
+        {#each ship.augment_kinds as kind (kind.template_id)}
+          <li>
+            <button type="button" class="flex w-full cursor-pointer items-center gap-2.5 rounded border-0 bg-white/6 p-1.5 text-left text-white hover:bg-white/12 disabled:opacity-50" disabled={save.isPending} onclick={() => save.mutate({ augment_template: kind.template_id })}>
+              <Icon icon={kind.icon ?? ''} rarity={kind.rarity} size={44} name={kind.name} label={false} />
+              <span class="min-w-0 flex-1 truncate text-[15px]">{augmentName(kind)}</span>
+              {#if kind.unique}<span class="ip-tag bg-[#8a6a1c] text-white">UNIQUE</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  </div>
+</Modal>

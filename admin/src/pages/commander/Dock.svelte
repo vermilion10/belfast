@@ -332,7 +332,7 @@
                       {/each}
                     </button>
                   {/if}
-                  <ul aria-label="Gear" class={[glass, 'm-0 flex list-none justify-between gap-1.5 p-2.5']}>
+                  <ul aria-label="Gear" class={[glass, 'm-0 flex list-none flex-wrap justify-between gap-1.5 p-2.5']}>
                     {#each ship.gear as slot (slot.pos)}
                       {@const name = slot.equip ? `${slot.equip.name}${slot.equip.plus ? ` +${slot.equip.plus}` : ''}` : 'Empty'}
                       <li>
@@ -341,6 +341,15 @@
                         </button>
                       </li>
                     {/each}
+                    <li class="border-l border-white/12 pl-1.5">
+                      <button type="button" title={ship.augment ? ship.augment.name : 'No augment'} aria-label="Augment: {ship.augment?.name ?? 'none'}" class="cursor-pointer rounded border-0 bg-transparent p-0 hover:shadow-[0_0_0_2px_var(--color-cyan)]" onclick={() => editors?.augment()}>
+                        {#if ship.augment}
+                          <Icon icon={ship.augment.icon ?? ''} rarity={ship.augment.rarity} size={54} count={ship.augment.plus ? `+${ship.augment.plus}` : undefined} name={ship.augment.name} label={false} />
+                        {:else}
+                          <span class="grid size-[54px] place-items-center rounded border border-dashed border-white/25 text-[10px] tracking-[0.08em] text-dim">AUG</span>
+                        {/if}
+                      </button>
+                    </li>
                   </ul>
                 </div>
               {/if}

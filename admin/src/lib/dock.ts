@@ -38,6 +38,16 @@ export interface GearRef extends NamedRef {
   plus: number
 }
 
+export interface AugmentRef {
+  id: number
+  template_id: number
+  name: string
+  icon?: string
+  rarity: number
+  plus: number
+  unique: boolean
+}
+
 export interface ShipDetail extends DockShip {
   exp: number
   exp_next: number
@@ -60,7 +70,10 @@ export interface ShipDetail extends DockShip {
   fleets: { id: number; locked: boolean }[]
   slot: number
   skills: { id: number; name: string; level: number; max: number; type: number }[]
-  gear: { pos: number; equip: GearRef | null; skin_id: number; fits: GearRef[] }[]
+  gear: { pos: number; equip: GearRef | null; skin_id: number; fits: GearRef[]; levels?: GearRef[] }[]
+  augment: AugmentRef | null
+  augment_fits: AugmentRef[]
+  augment_kinds: AugmentRef[]
   stats: { name: string; value: number }[]
   in_chapter: boolean
 }
@@ -79,6 +92,9 @@ export interface ShipEditBody {
   slot?: number
   skills?: Record<number, number>
   gear?: Record<number, number>
+  gear_plus?: Record<number, number>
+  augment?: number
+  augment_template?: number
 }
 
 export interface FleetShipRef {

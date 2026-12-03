@@ -168,6 +168,7 @@ type ShipGearSlot struct {
 	EquipID uint32
 	SkinID  uint32
 	Fits    []uint32
+	Chain   []uint32
 }
 
 // ShipStat is one of Ship.PROPERTIES as Ship:getShipProperties computes it.
@@ -201,21 +202,24 @@ type ShipDetail struct {
 	ExpMax  uint32 // what exp can be set to
 	// ExpMaxes is ExpMax at each level from 1 to LevelCap, as EditShip
 	// checks it once the level is set (its template kept)
-	ExpMaxes    []uint32
-	LevelCap    uint32 // the highest level it can be set to (Cognitive Awakening)
-	Intimacy    uint32
-	IntimacyMax uint32
-	Energy      uint32
-	EnergyMax   uint32
-	Propose     uint32
-	Stars       []ShipStar
-	Skins       []uint32 // the skins it can wear, its default one first
-	Retrofit    *ShipRetrofit
-	Fleets      []ShipFleet
-	Slot        uint32 // its place (1-3) in its fleet's team
-	Skills      []ShipSkillLevel
-	Gear        []ShipGearSlot
-	Stats       []ShipStat
+	ExpMaxes     []uint32
+	LevelCap     uint32 // the highest level it can be set to (Cognitive Awakening)
+	Intimacy     uint32
+	IntimacyMax  uint32
+	Energy       uint32
+	EnergyMax    uint32
+	Propose      uint32
+	Stars        []ShipStar
+	Skins        []uint32 // the skins it can wear, its default one first
+	Retrofit     *ShipRetrofit
+	Fleets       []ShipFleet
+	Slot         uint32 // its place (1-3) in its fleet's team
+	Skills       []ShipSkillLevel
+	Gear         []ShipGearSlot
+	Augment      *ShipAugment
+	AugmentFits  []ShipAugment
+	AugmentKinds []uint32
+	Stats        []ShipStat
 	// what keeps it from being edited or removed
 	InChapter bool
 }
@@ -352,7 +356,7 @@ func (game *Game) ShipDetail(ctx context.Context, commanderID, shipID uint32) (S
 		return detail, err
 	}
 	for _, slot := range slots {
-		gear := ShipGearSlot{Pos: slot.Pos, EquipID: slot.EquipID, SkinID: slot.SkinID, Fits: []uint32{}}
+		gear := ShipGearSlot{Pos: slot.Pos, EquipID: slot.EquipID, SkinID: slot.SkinID, Fits: []uint32{}, Chain: equipChain(slot.EquipID)}
 		for _, row := range depot {
 			if row.Count > 0 && fitsSlot(ship.TemplateID, row.EquipID, slot.Pos) {
 				gear.Fits = append(gear.Fits, row.EquipID)
@@ -360,6 +364,10 @@ func (game *Game) ShipDetail(ctx context.Context, commanderID, shipID uint32) (S
 		}
 		detail.Gear = append(detail.Gear, gear)
 	}
+	if detail.Augment, detail.AugmentFits, err = tx.shipAugment(ship); err != nil {
+		return detail, err
+	}
+	detail.AugmentKinds = augmentTemplatesFor(ship)
 
 	if detail.Stats, err = shipStats(ctx, tx.Queries, ship, transformRows); err != nil {
 		return detail, err
@@ -546,19 +554,22 @@ func shipStats(ctx context.Context, queries *db.Queries, ship db.Ship, transform
 
 // ShipEdit is what the back-office changes of a ship, nil fields kept.
 type ShipEdit struct {
-	TemplateID *uint32 // a limit break: a template of its starChain
-	Level      *uint32
-	Exp        *uint32
-	Intimacy   *uint32
-	Energy     *uint32
-	Locked     *bool
-	Propose    *bool
-	SkinID     *uint32 // 0 for its default skin
-	Retrofit   *bool   // true does every node of its tree, false undoes them
-	Fleet      *uint32 // a regular fleet, 0 out of its fleet
-	Slot       uint32  // its place (1-3) in the fleet's team, 0 last
-	Skills     map[uint32]uint32
-	Gear       map[uint32]uint32 // slot: equipment from the depot, 0 empty
+	TemplateID      *uint32 // a limit break: a template of its starChain
+	Level           *uint32
+	Exp             *uint32
+	Intimacy        *uint32
+	Energy          *uint32
+	Locked          *bool
+	Propose         *bool
+	SkinID          *uint32 // 0 for its default skin
+	Retrofit        *bool   // true does every node of its tree, false undoes them
+	Fleet           *uint32 // a regular fleet, 0 out of its fleet
+	Slot            uint32  // its place (1-3) in the fleet's team, 0 last
+	Skills          map[uint32]uint32
+	Gear            map[uint32]uint32 // slot: equipment from the depot, 0 empty
+	GearPlus        map[uint32]uint32
+	Augment         *uint32
+	AugmentTemplate uint32
 }
 
 // EditShip applies an edit to one of the commander's ships.
@@ -729,6 +740,12 @@ func (tx *Tx) editShip(ship db.Ship, edit ShipEdit) error {
 	}
 
 	if err := tx.editShipGear(ship, edit.Gear); err != nil {
+		return err
+	}
+	if err := tx.editShipGearPlus(ship, edit.GearPlus); err != nil {
+		return err
+	}
+	if err := tx.editShipAugment(ship, edit.Augment, edit.AugmentTemplate); err != nil {
 		return err
 	}
 	if edit.Fleet != nil {
