@@ -7,6 +7,7 @@
   // (DockSkins, ?view=skins or ?skin=) is the same screen over every skin
   // of the game.
   import { createQuery } from '@tanstack/svelte-query'
+  import { SvelteSet } from 'svelte/reactivity'
   import { createDebouncedValue } from '@tanstack/svelte-pacer'
   import Carousel, { pickLinked } from '../../components/Carousel.svelte'
   import CommanderPage from '../../components/CommanderPage.svelte'
@@ -15,6 +16,9 @@
   import Seg from '../../components/Seg.svelte'
   import SkinArt from '../../components/SkinArt.svelte'
   import Live2DBadge from '../../components/Live2DBadge.svelte'
+  import Picker, { type PickerItem } from '../../components/Picker.svelte'
+  import VirtualGrid from '../../components/VirtualGrid.svelte'
+  import { catalogEntry, clean, collectible, extras, factions, hulls, ownedEntry, rarities, sortEntries, sorts, type CatalogShip, type DockEntry, type Extra, type Sort } from '../../lib/dockfilter'
   import { createLive2D } from '../../lib/live2d.svelte'
   import ShipEditors from './ShipEditors.svelte'
   import DockSkins from './DockSkins.svelte'
@@ -47,29 +51,93 @@
     staleTime: Infinity,
   }))
 
+  const catalogShips = createQuery(() => ({
+    queryKey: keys.catalog('ships'),
+    queryFn: get<CatalogShip[]>('/catalog/ships'),
+    staleTime: Infinity,
+  }))
+
   let query = $state('')
-  let lockedOnly = $state(false)
-  let sort = $state<'level' | 'rarity' | 'new'>('level')
+  let ownership = $state<'owned' | 'unowned' | 'all'>('owned')
+  let sort = $state<Sort>('level')
+  let ascending = $state(false)
+  let filtersOpen = $state(false)
+  const pickedHulls = new SvelteSet<string>()
+  const pickedFactions = new SvelteSet<string>()
+  const pickedRarities = new SvelteSet<number>()
+  const pickedExtras = new SvelteSet<Extra>()
+  const filterCount = $derived(pickedHulls.size + pickedFactions.size + pickedRarities.size + pickedExtras.size)
   const [debounced] = createDebouncedValue(() => query, { wait: 150 })
 
-  const by = {
-    level: (a: DockShip, b: DockShip) => b.level - a.level || b.rarity - a.rarity || a.id - b.id,
-    rarity: (a: DockShip, b: DockShip) => b.rarity - a.rarity || b.level - a.level || a.id - b.id,
-    new: (a: DockShip, b: DockShip) => b.id - a.id,
+  function toggle<T>(set: SvelteSet<T>, value: T) {
+    if (set.has(value)) set.delete(value)
+    else set.add(value)
+  }
+  function resetFilters() {
+    pickedHulls.clear()
+    pickedFactions.clear()
+    pickedRarities.clear()
+    pickedExtras.clear()
   }
 
-  // a search ranks by match, otherwise the chosen order
-  const shown = $derived.by(() => {
-    const ships = (dock.data?.ships ?? []).filter((ship) => !lockedOnly || ship.locked)
-    const q = debounced().trim()
-    return q ? fuzzy(ships, q, (ship) => [ship.name, ship.type, ship.nation, ship.template_id]) : ships.sort(by[sort])
+  const ownedGroups = $derived(new Set((dock.data?.ships ?? []).map((ship) => Math.floor(ship.template_id / 10))))
+  const unowned = $derived((catalogShips.data ?? []).filter((ship) => collectible(ship) && !ownedGroups.has(ship.group)))
+  const entries = $derived.by(() => {
+    const list: DockEntry[] = []
+    if (ownership !== 'unowned') for (const ship of dock.data?.ships ?? []) list.push(ownedEntry(ship))
+    if (ownership !== 'owned') for (const ship of unowned) list.push(catalogEntry(ship))
+    return list
   })
+  const filtered = $derived.by(() => {
+    const tests = extras.filter((extra) => pickedExtras.has(extra.value))
+    const list = entries.filter(
+      (entry) =>
+        (!pickedHulls.size || pickedHulls.has(entry.hull)) &&
+        (!pickedFactions.size || pickedFactions.has(entry.faction)) &&
+        (!pickedRarities.size || pickedRarities.has(entry.rarity)) &&
+        (!tests.length || (!!entry.ship && tests.every((extra) => extra.test(entry.ship!)))),
+    )
+    const q = debounced().trim()
+    return q
+      ? fuzzy(list, q, (entry) => [entry.name, entry.ship?.type ?? entry.catalog?.type_name, entry.ship?.nation ?? entry.catalog?.nation, entry.hull, entry.ship?.template_id ?? entry.catalog?.id])
+      : sortEntries(list, sort, ascending)
+  })
+  const shown = $derived(filtered.flatMap((entry) => (entry.ship ? [entry.ship] : [])))
 
-  // the ship in the URL (?ship=, from links elsewhere), the clicked one, else
-  // the first one shown
+  const staged = $derived(param('ship') !== null || pathShip !== undefined)
   let selectedID = $state<number | null>(null)
   pickLinked(() => param('ship') ?? pathShip ?? null, (linked) => (selectedID = linked))
-  const selected = $derived(shown.find((ship) => ship.id === selectedID) ?? shown[0] ?? null)
+  const selected = $derived((dock.data?.ships ?? []).find((ship) => ship.id === selectedID) ?? shown[0] ?? null)
+
+  function openShip(ship: DockShip) {
+    selectedID = ship.id
+    navigate(`/commanders/${id}/dock?ship=${ship.id}`)
+  }
+  const backToDock = () => navigate(`/commanders/${id}/dock?view=ships`)
+
+  const picks = new SvelteSet<number>()
+  const shownUnowned = $derived(filtered.flatMap((entry) => (entry.catalog ? [entry.catalog.id] : [])))
+  function obtain(commander: string) {
+    const ids = [...picks]
+    if (!ids.length) return
+    const room = (dock.data?.capacity ?? 0) - (dock.data?.ships.length ?? 0)
+    if (ids.length > room && !confirm(`${ids.length} ships is more than the ${Math.max(0, room)} free dock slots. Obtain them anyway?`)) return
+    write.mutate(
+      { path: '/grant', body: { drops: ids.map((ship) => ({ type: drop.ship, id: ship, count: 1 })) }, done: ids.length === 1 ? '1 ship obtained' : `${ids.length} ships obtained`, commander },
+      { onSuccess: () => picks.clear() },
+    )
+  }
+
+  const grantItems = $derived(
+    (catalogShips.data ?? []).map(
+      (ship): PickerItem => ({ id: ship.id, name: clean(ship.name), icon: ship.icon, rarity: ship.rarity, ship: true, sub: `${clean(ship.type_name)}${ownedGroups.has(ship.group) ? ' · Owned' : ''}`, search: [ship.nation, ship.type_name] }),
+    ),
+  )
+  let grantShip = $state<number | null>(null)
+
+  let innerWidth = $state(1024)
+  const cardWidth = $derived(innerWidth < 768 ? 104 : 132)
+  const cardHeight = $derived(Math.round((cardWidth * 300) / 216))
 
   const detail = createQuery(() => ({
     queryKey: keys.screen(id, 'dock', selected?.id ?? 0),
@@ -154,14 +222,25 @@
   />
 {/snippet}
 
+<svelte:window bind:innerWidth />
+
 <CommanderPage {id} title="Dock">
   {#snippet children(summary)}
     {#if view === 'skins'}
       <DockSkins {id} commander={summary.name} {switcher} />
     {:else}
     <section aria-label="Dock" class="flex flex-col gap-3.5">
+      {#if staged}
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="button" class="ip-btn2 h-12 gap-1.5 px-4 text-base" onclick={backToDock}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+          Dock
+        </button>
+        {@render switcher()}
+        {#if dock.data}<span class="ml-auto text-base text-soft"><span class="num text-2xl text-white">{shown.length}</span> shown</span>{/if}
+      </div>
       {#if selected && painting}
-        <SkinArt {painting} name={preview?.name ?? selected.name} class="h-[720px]">
+        <SkinArt {painting} name={preview?.name ?? selected.name} class="min-h-[560px] md:h-[720px]">
           {#snippet tools()}
             <button
               type="button"
@@ -178,15 +257,15 @@
 
           {#if overlays}
             <!-- keeps the overlays readable over light art -->
-            <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 w-[520px] bg-[linear-gradient(90deg,rgb(12_15_24/0.78)_0%,rgb(12_15_24/0.55)_60%,transparent_100%)]"></div>
-            <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-0 w-[380px] bg-[linear-gradient(270deg,rgb(12_15_24/0.6)_0%,transparent_100%)]"></div>
-            <div class="absolute top-5 bottom-5 left-6 flex w-[350px] flex-col gap-2.5">
+            <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 w-[520px] bg-[linear-gradient(90deg,rgb(12_15_24/0.78)_0%,rgb(12_15_24/0.55)_60%,transparent_100%)] max-md:w-full max-md:bg-[rgb(12_15_24/0.62)]"></div>
+            <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-0 w-[380px] bg-[linear-gradient(270deg,rgb(12_15_24/0.6)_0%,transparent_100%)] max-md:hidden"></div>
+            <div class="absolute top-5 bottom-5 left-6 flex w-[350px] flex-col gap-2.5 max-md:relative max-md:inset-auto max-md:w-auto max-md:px-3 max-md:pt-20 max-md:pb-3">
               <div class="flex flex-col gap-1">
                 <span class="flex items-center gap-2 text-lg text-soft {shade}">
                   {#if rarityTag[selected.rarity]}<span class="rounded-[3px] px-2 text-[13px] text-white" style:background={rarityTag[selected.rarity][1]}>{rarityTag[selected.rarity][0]}</span>{/if}
                   {selected.type} · {selected.nation}
                 </span>
-                <h2 class="m-0 text-[40px] leading-tight {shade}">{selected.name}</h2>
+                <h2 class="m-0 text-3xl leading-tight md:text-[40px] {shade}">{selected.name}</h2>
                 {#if preview}<span class="text-lg text-soft {shade}">{preview.name}</span>{/if}
                 <span aria-label="{selected.star} of {selected.max_star} stars" class="text-xl tracking-[2px]">
                   <span class="text-[#ffd84a] [text-shadow:0_0_4px_#7a5600]">{'★'.repeat(selected.star)}</span><span class="text-white/30">{'★'.repeat(Math.max(0, selected.max_star - selected.star))}</span>
@@ -267,7 +346,7 @@
               {/if}
             </div>
 
-            <div class={[glass, 'absolute top-[84px] right-5 bottom-5 flex w-[300px] flex-col']}>
+            <div class={[glass, 'absolute top-[84px] right-5 bottom-5 flex w-[300px] flex-col max-md:relative max-md:inset-auto max-md:mx-3 max-md:mb-3 max-md:max-h-[520px] max-md:w-auto']}>
               <div class="flex items-center gap-2 px-4 pt-3 pb-2">
                 <h3 class="m-0 text-lg">Skins</h3>
                 {#if ship}<span class="num text-lg text-soft">{skins.filter((s) => s.owned).length}/{skins.length}</span>{/if}
@@ -359,45 +438,10 @@
         </SkinArt>
         {#if ship}<ShipEditors bind:this={editors} {id} {ship} {meta} />{/if}
       {:else}
-        <div class="ip-panel grid h-[720px] place-items-center text-lg text-dim">
+        <div class="ip-panel grid h-[360px] place-items-center text-lg text-dim md:h-[720px]">
           {#if dock.error}<span class="text-bad">{dock.error.message}</span>{:else if dock.data}No ship{:else}Loading…{/if}
         </div>
       {/if}
-
-      <div class="flex flex-wrap items-center gap-3">
-        {@render switcher()}
-        <label class="relative flex items-center">
-          <span class="sr-only">Find a ship</span>
-          <svg aria-hidden="true" viewBox="0 0 24 24" class="absolute left-3 size-5" fill="none" stroke="#6b7386" stroke-width="2.4"><circle cx="11" cy="11" r="7" /><path d="M16 16l5 5" stroke-linecap="round" /></svg>
-          <input type="search" class="ip-field w-[260px] pl-10" placeholder="Name, hull or faction" bind:value={query} />
-        </label>
-        <Seg
-          label="Sort"
-          bind:value={sort}
-          options={[
-            { value: 'level', label: 'Lv.' },
-            { value: 'rarity', label: 'Rarity' },
-            { value: 'new', label: 'New' },
-          ]}
-        />
-        <label class="flex h-12 cursor-pointer items-center gap-2.5 rounded-3xl bg-[rgb(30_33_40/0.88)] px-4 text-base">
-          <input type="checkbox" class="size-5 accent-cyan" bind:checked={lockedOnly} />
-          Locked
-        </label>
-        <button
-          type="button"
-          class="ip-btn h-12 px-4 text-base"
-          disabled={write.isPending || !dock.data?.ships.length}
-          onclick={() => confirm('Max the enhancement of every ship?') && write.mutate({ path: '/dock/strength', done: 'Every ship enhanced', commander: summary.name })}
-        >
-          Max enhancement
-        </button>
-        {#if dock.data}
-          <span class="ml-auto text-base text-soft"
-            ><span class="num text-2xl text-white">{shown.length}</span> shown · <span class="num text-2xl text-white">{dock.data.ships.length}</span><span class="num text-xl text-dim">/{dock.data.capacity}</span> in the dock</span
-          >
-        {/if}
-      </div>
 
       <Carousel
         items={shown}
@@ -415,6 +459,121 @@
           <DockShipCard icon={one.icon} name={one.name} rarity={one.rarity} level={one.level} star={one.star} maxStar={one.max_star} locked={one.locked} married={one.married} fleet={one.fleet} />
         {/snippet}
       </Carousel>
+      {:else}
+      <div class="flex flex-wrap items-center gap-2.5">
+        {@render switcher()}
+        <Seg
+          label="Ownership"
+          bind:value={ownership}
+          options={[
+            { value: 'owned', label: `Owned ${dock.data?.ships.length ?? ''}` },
+            { value: 'unowned', label: `Not owned ${catalogShips.data ? unowned.length : ''}` },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+        <label class="relative flex min-w-0 flex-[1_1_220px] items-center md:max-w-[320px]">
+          <span class="sr-only">Find a ship</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="absolute left-3 size-5" fill="none" stroke="#6b7386" stroke-width="2.4"><circle cx="11" cy="11" r="7" /><path d="M16 16l5 5" stroke-linecap="round" /></svg>
+          <input type="search" class="ip-field w-full pl-10" placeholder="Name, hull or faction" bind:value={query} />
+        </label>
+        <button type="button" aria-expanded={filtersOpen} class={['flex h-12 cursor-pointer items-center gap-2 rounded-3xl border-0 px-4 text-base', filtersOpen || filterCount ? 'bg-white text-ink' : 'bg-[rgb(30_33_40/0.88)] text-white']} onclick={() => (filtersOpen = !filtersOpen)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+          Filters{#if filterCount}<span class="num rounded-full bg-cyan px-2 text-base text-white">{filterCount}</span>{/if}
+        </button>
+        <Seg label="Sort" bind:value={sort} options={sorts} />
+        <button type="button" class="grid size-12 cursor-pointer place-items-center rounded-full border-0 bg-[rgb(30_33_40/0.88)] text-white hover:bg-[rgb(50_54_64/0.95)]" aria-label={ascending ? 'Ascending' : 'Descending'} title={ascending ? 'Ascending' : 'Descending'} onclick={() => (ascending = !ascending)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class={['size-5 transition-transform', ascending && 'rotate-180']} fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+        </button>
+        <button
+          type="button"
+          class="ip-btn h-12 px-4 text-base"
+          disabled={write.isPending || !dock.data?.ships.length}
+          onclick={() => confirm('Max the enhancement of every ship?') && write.mutate({ path: '/dock/strength', done: 'Every ship enhanced', commander: summary.name })}
+        >
+          Max enhancement
+        </button>
+        {#if dock.data}
+          <span class="ml-auto text-base text-soft"
+            ><span class="num text-2xl text-white">{filtered.length}</span> shown · <span class="num text-2xl text-white">{dock.data.ships.length}</span><span class="num text-xl text-dim">/{dock.data.capacity}</span> in the dock</span
+          >
+        {/if}
+      </div>
+
+      {#if filtersOpen}
+        <div class="ip-panel flex flex-col gap-3 px-4 py-3.5">
+          {#snippet chips<T>(title: string, options: { value: T; label: string; color?: string }[], set: SvelteSet<T>)}
+            <div class="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-3">
+              <span class="ip-sub w-20 flex-none">{title}</span>
+              <div class="flex flex-wrap gap-1.5">
+                {#each options as option (option.value)}
+                  <button
+                    type="button"
+                    aria-pressed={set.has(option.value)}
+                    class="h-9 cursor-pointer rounded-3xl border-0 bg-white/8 px-3.5 text-[15px] whitespace-nowrap text-white hover:bg-white/14 aria-pressed:bg-white aria-pressed:text-ink"
+                    style:box-shadow={option.color ? `inset 3px 0 0 ${option.color}` : undefined}
+                    onclick={() => toggle(set, option.value)}>{option.label}</button
+                  >
+                {/each}
+              </div>
+            </div>
+          {/snippet}
+          {@render chips('Hull', hulls, pickedHulls)}
+          {@render chips('Rarity', rarities, pickedRarities)}
+          {@render chips('Faction', factions, pickedFactions)}
+          {@render chips('Status', extras, pickedExtras)}
+          <div class="flex items-center gap-3">
+            {#if pickedExtras.size && ownership !== 'owned'}<span class="text-sm text-dim">Status filters only match owned ships.</span>{/if}
+            <button type="button" class="ip-btn2 ip-sm ml-auto" disabled={!filterCount} onclick={resetFilters}>Reset filters</button>
+          </div>
+        </div>
+      {/if}
+
+      {#if ownership !== 'owned'}
+        <div class="ip-panel flex flex-wrap items-center gap-2.5 px-4 py-2.5">
+          <span class="text-base text-soft">Tap ships you don't own to pick them. <span class="text-white">{picks.size} picked</span></span>
+          <span class="ml-auto flex flex-wrap gap-2">
+            <button type="button" class="ip-btn2 ip-sm" disabled={!shownUnowned.length} onclick={() => shownUnowned.forEach((ship) => picks.add(ship))}>Pick all shown</button>
+            <button type="button" class="ip-btn2 ip-sm" disabled={!picks.size} onclick={() => picks.clear()}>Clear</button>
+            <button type="button" class="ip-btn ip-sm" disabled={!picks.size || write.isPending} onclick={() => obtain(summary.name)}>Obtain {picks.size || ''}</button>
+          </span>
+        </div>
+      {/if}
+
+      <VirtualGrid items={filtered} key={(entry) => entry.key} rowHeight={cardHeight} min={cardWidth} gap={8} label="Ships" class="max-h-[calc(100vh-220px)] min-h-[320px] pr-1 [scrollbar-width:thin]">
+        {#snippet cell(entry)}
+          <button
+            type="button"
+            class="cursor-pointer rounded-[3px] border-0 bg-transparent p-0 text-left hover:brightness-110 focus-visible:outline-2"
+            style:height="{cardHeight}px"
+            aria-label={entry.ship ? `${entry.name}, level ${entry.level}` : `${entry.name}, not owned${picks.has(entry.catalog!.id) ? ', picked' : ''}`}
+            aria-pressed={entry.catalog ? picks.has(entry.catalog.id) : undefined}
+            onclick={() => (entry.ship ? openShip(entry.ship) : toggle(picks, entry.catalog!.id))}
+          >
+            {#if entry.ship}
+              <DockShipCard fill small={cardWidth < 120} icon={entry.icon} name={entry.name} rarity={entry.rarity} level={entry.level} star={entry.star} maxStar={entry.ship.max_star} locked={entry.ship.locked} married={entry.ship.married} fleet={entry.ship.fleet} />
+            {:else}
+              <DockShipCard fill small={cardWidth < 120} unowned picked={picks.has(entry.catalog!.id)} icon={entry.icon} name={entry.name} rarity={entry.rarity} />
+            {/if}
+          </button>
+        {/snippet}
+        {#snippet empty()}
+          <p class="m-0 px-2 py-8 text-center text-lg text-dim">{dock.data ? 'No match' : 'Loading…'}</p>
+        {/snippet}
+      </VirtualGrid>
+
+      <section aria-label="Grant a ship" class="ip-card self-start md:w-[440px]">
+        <div class="ip-card-head"><h2>Grant a ship</h2></div>
+        <div class="ip-card-body">
+          <Picker label="Ship" items={grantItems} loading={catalogShips.isPending} placeholder="Ship name or id" bind:value={grantShip} facets={[{ label: 'Hull', value: (item) => item.sub?.split(' · ')[0] }, { label: 'Owned', value: (item) => (item.sub?.includes('Owned') ? 'Owned' : 'Not owned') }]} />
+          <button
+            type="button"
+            class="ip-btn h-[46px] text-[19px]"
+            disabled={write.isPending || !grantShip}
+            onclick={() => write.mutate({ path: '/grant', body: { drops: [{ type: drop.ship, id: grantShip, count: 1 }] }, done: 'Ship granted', commander: summary.name })}>Grant</button
+          >
+        </div>
+      </section>
+      {/if}
     </section>
     {/if}
   {/snippet}
