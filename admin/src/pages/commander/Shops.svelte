@@ -264,7 +264,7 @@
             {:else if shown(shop).length === 0}
               <div class="px-3.5 py-3 text-dim">Nothing bought</div>
             {:else}
-              <div class="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2 p-3">
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(min(270px,100%),1fr))] gap-2 p-3">
                 {#each shown(shop) as goods (goodsKey(goods))}
                   {@render tile(shop, goods)}
                 {/each}

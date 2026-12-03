@@ -51,7 +51,7 @@
       {#snippet actions()}
         <span class="num text-2xl">{shown.length}</span><span class="text-sm text-soft">open · most reported first</span>
       {/snippet}
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(440px,1fr))] gap-3 p-3">
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(440px,100%),1fr))] gap-3 p-3">
         {#each shown as item (key(item))}
           <article class="ip-row flex flex-col gap-3 p-4">
             <div class="flex items-center gap-3">

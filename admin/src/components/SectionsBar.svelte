@@ -18,7 +18,7 @@
   ]
 </script>
 
-<nav aria-label="Sections" class="ip-tabs sticky bottom-0 z-10 mt-auto justify-between px-5 py-2.5">
+<nav aria-label="Sections" class="ip-tabs sticky bottom-0 z-10 mt-auto justify-between px-5 py-2.5 max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto max-md:px-2">
   {#each sections as section (section.href)}
     <a href={section.href} use:link aria-current={route.path === section.href ? 'page' : undefined} class="px-[9px] text-base">
       <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[22px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={section.path} /></svg>

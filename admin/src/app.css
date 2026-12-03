@@ -82,14 +82,14 @@
 
   /* header */
   .ip-back {
-    @apply absolute top-2 left-4 z-1 grid h-[66px] w-[146px] place-items-center rounded-md bg-white shadow-[0_3px_10px_rgb(0_0_0/0.35)] hover:bg-[#eef6fb];
+    @apply absolute top-1 left-0 z-1 grid h-12 w-14 place-items-center rounded-md bg-white shadow-[0_3px_10px_rgb(0_0_0/0.35)] hover:bg-[#eef6fb] md:top-2 md:left-4 md:h-[66px] md:w-[146px];
   }
   .ip-pill {
-    @apply flex h-[52px] items-center gap-3 rounded-r-[26px] pr-14 pl-[196px];
+    @apply flex h-10 max-w-full min-w-0 items-center gap-3 rounded-r-[26px] pr-6 pl-[68px] md:h-[52px] md:pr-14 md:pl-[196px];
     background: var(--image-pill);
   }
   .ip-home {
-    @apply grid size-[52px] place-items-center rounded-full bg-charcoal/90 text-white shadow-[0_2px_8px_rgb(0_0_0/0.3)] hover:text-white;
+    @apply grid size-10 place-items-center rounded-full bg-charcoal/90 text-white shadow-[0_2px_8px_rgb(0_0_0/0.3)] hover:text-white md:size-[52px];
   }
 
   /* sidebars: entries in a list, or icon tabs */
@@ -98,6 +98,15 @@
   }
   .ip-side-link {
     @apply ml-3.5 flex items-center gap-2.5 border-b border-white/10 px-4 py-[9px] text-[19px] leading-snug text-white no-underline hover:bg-white/6 hover:text-white;
+  }
+  .ip-side-strip {
+    @apply max-md:static max-md:w-full max-md:flex-row max-md:items-center max-md:overflow-x-auto max-md:py-1 max-md:shadow-none;
+  }
+  .ip-side-strip .ip-side-link {
+    @apply max-md:ml-0 max-md:flex-none max-md:border-b-0 max-md:px-3 max-md:py-2 max-md:text-base max-md:whitespace-nowrap;
+  }
+  .ip-side-strip .ip-tab {
+    @apply max-md:flex-none max-md:border-b-0 max-md:px-3 max-md:py-2 max-md:text-sm;
   }
   .ip-tab {
     @apply relative flex flex-col items-center gap-1.5 border-b border-white/10 px-2 py-[18px] text-center text-lg leading-tight text-white no-underline hover:bg-white/6 hover:text-white;
@@ -122,7 +131,7 @@
   }
   .ip-tabs > a,
   .ip-tabs > button {
-    @apply flex h-10 cursor-pointer items-center gap-2 rounded-[20px] border-0 bg-transparent px-[22px] text-[19px] whitespace-nowrap text-white no-underline;
+    @apply flex h-10 flex-none cursor-pointer items-center gap-2 rounded-[20px] border-0 bg-transparent px-3 text-base whitespace-nowrap text-white no-underline md:px-[22px] md:text-[19px];
   }
   .ip-seg > [aria-pressed='true'],
   .ip-seg > [aria-current='page'],
@@ -163,7 +172,7 @@
     @apply m-0 rounded-[18px] bg-pill px-7 py-1 text-xl;
   }
   .ip-card-body {
-    @apply flex flex-col gap-3.5 bg-card px-[22px] pt-5 pb-[22px] text-ink;
+    @apply flex flex-col gap-3.5 bg-card px-3 pt-4 pb-4 text-ink md:px-[22px] md:pt-5 md:pb-[22px];
   }
   .ip-strip {
     @apply bg-strip px-2 py-[3px] text-[11px] tracking-[0.16em] text-white uppercase;
@@ -182,7 +191,7 @@
   .ip-btn,
   .ip-btn2,
   .ip-danger {
-    @apply inline-flex h-[52px] cursor-pointer items-center justify-center gap-2 rounded border-0 px-6 text-[22px] whitespace-nowrap text-white no-underline shadow-[0_2px_6px_rgb(0_0_0/0.2)] hover:text-white disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded border-0 px-4 text-lg whitespace-nowrap md:h-[52px] md:px-6 md:text-[22px] text-white no-underline shadow-[0_2px_6px_rgb(0_0_0/0.2)] hover:text-white disabled:cursor-not-allowed disabled:opacity-50;
   }
   .ip-btn {
     @apply bg-cyan hover:bg-cyan-hi;
@@ -201,5 +210,23 @@
   }
   textarea.ip-field {
     @apply h-auto resize-y py-2.5 leading-[1.45];
+  }
+}
+
+@media (max-width: 767px) {
+  .ip-main [class*=' w-['],
+  .ip-main [class^='w-['] {
+    max-width: 100%;
+  }
+  .ip-main [class*='min-w-['] {
+    min-width: 0;
+  }
+  .ip-main [class*='flex-['] {
+    flex-basis: 100%;
+  }
+  .ip-main .ip-scroll-x,
+  .ip-main table {
+    display: block;
+    overflow-x: auto;
   }
 }

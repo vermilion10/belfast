@@ -21,7 +21,7 @@
   import { createCommanderMutation, createCommanderWrite, done, get, keys, type Kicked } from '../../lib/query'
   import type { ActivityDetail, ActivityGroup, ActivityLevel, ActivityReward, ActivitySigns, ActivityTask } from '../../lib/activities'
 
-  let { id }: { id: number } = $props()
+  let { id, only = 0 }: { id: number; only?: number } = $props()
 
   const activities = createQuery(() => ({
     queryKey: keys.screen(id, 'activities'),
@@ -42,7 +42,7 @@
     ),
   )
   // the activity picked, or the first one
-  const selected = $derived(list?.find((a) => a.key === picked) ?? list?.[0])
+  const selected = $derived(only ? (list?.find((a) => a.type === only && a.status === 'running') ?? list?.find((a) => a.type === only)) : (list?.find((a) => a.key === picked) ?? list?.[0]))
   const filters = $derived([
     { value: 'all' as const, label: `All ${list?.length ?? 0}` },
     { value: 'running' as const, label: 'Running' },
@@ -74,7 +74,7 @@
     void [debounced(), filter]
     scroller?.scrollTo({ top: 0 })
   })
-  const columns = 'grid grid-cols-[minmax(0,1.4fr)_150px_minmax(0,1fr)_104px] items-center'
+  const columns = 'grid grid-cols-[minmax(0,1.4fr)_minmax(0,96px)_minmax(0,1fr)_64px] items-center md:grid-cols-[minmax(0,1.4fr)_150px_minmax(0,1fr)_104px]'
 
   // the selected event as its page reads it
   const detailQuery = createQuery(() => ({
@@ -308,10 +308,12 @@
   </div>
 {/snippet}
 
-<CommanderPage {id} title="Activities">
-  {#snippet children()}
-    {#if list}
-      <div class="grid items-start gap-5 min-[1800px]:grid-cols-[640px_minmax(0,1fr)]">
+{#snippet body()}
+    {#if list && only && !selected}
+      <p class="m-0 text-dim">Not running</p>
+    {:else if list}
+      <div class={['grid items-start gap-5', !only && 'min-[1800px]:grid-cols-[640px_minmax(0,1fr)]']}>
+        {#if !only}
         <section aria-label="Events" class="ip-panel min-w-0 overflow-hidden">
           <div class="ip-head flex-wrap items-center gap-y-2.5">
             <h2>Events</h2>
@@ -358,6 +360,7 @@
             </div>
           {/if}
         </section>
+        {/if}
 
         {#if selected}
           <section aria-label={selected.name} class="ip-panel min-w-0">
@@ -384,7 +387,7 @@
                 {@const claimed = pass.levels.filter((l) => l.free_claimed).length}
                 {@const next = pass.levels[pass.level]}
                 {@const from = pass.levels[pass.level - 1]?.pt ?? 0}
-                <div class="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3">
+                <div class="grid grid-cols-3 gap-2 max-md:[&>:first-child]:col-span-3 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] md:gap-3">
                   {#if inline.editing === 'pass'}
                     <form class="ip-row flex flex-col gap-2 px-4 py-3" onsubmit={(e) => savePass(e, pass.shown)}>
                       <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
@@ -517,7 +520,7 @@
                 </div>
               {:else if detail.kind === 'juus' && detail.juus}
                 {@const juus = detail.juus}
-                <div class="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] gap-5">
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-5">
                   <div class="flex min-w-0 flex-col gap-2.5">
                     <h3 class="m-0 flex items-baseline gap-2.5 text-xl">Posts <span class="num text-lg text-soft">{juus.posts.length}</span></h3>
                     <div class="flex max-h-[560px] flex-col gap-1.5 overflow-y-auto">
@@ -601,5 +604,14 @@
         {/if}
       </div>
     {/if}
-  {/snippet}
-</CommanderPage>
+{/snippet}
+
+{#if only}
+  {@render body()}
+{:else}
+  <CommanderPage {id} title="Activities">
+    {#snippet children()}
+      {@render body()}
+    {/snippet}
+  </CommanderPage>
+{/if}

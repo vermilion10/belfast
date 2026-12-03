@@ -127,12 +127,12 @@
       {#snippet overlay()}
         {#if overlays}
           <!-- keeps the overlays readable over light art -->
-          <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 w-[560px] bg-[linear-gradient(90deg,rgb(12_15_24/0.8)_0%,rgb(12_15_24/0.55)_60%,transparent_100%)]"></div>
-          <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-0 w-[400px] bg-[linear-gradient(270deg,rgb(12_15_24/0.6)_0%,transparent_100%)]"></div>
+          <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 w-[560px] bg-[linear-gradient(90deg,rgb(12_15_24/0.8)_0%,rgb(12_15_24/0.55)_60%,transparent_100%)] max-md:w-full max-md:bg-[rgb(12_15_24/0.62)]"></div>
+          <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-0 w-[400px] bg-[linear-gradient(270deg,rgb(12_15_24/0.6)_0%,transparent_100%)] max-md:hidden"></div>
 
-          <div class="absolute top-5 bottom-5 left-6 flex w-[380px] flex-col gap-3">
+          <div class="absolute top-5 bottom-5 left-6 flex w-[380px] flex-col gap-3 max-md:relative max-md:inset-auto max-md:w-auto max-md:px-3 max-md:pt-20 max-md:pb-3">
             <button type="button" aria-label="Rename {profile.name}" class={[editable, 'flex flex-col gap-0.5 rounded bg-transparent px-2 py-1']} onclick={() => ((name = profile!.name), renameModal?.show())}>
-              <span class="truncate text-[44px] leading-tight text-gold {shade}">{profile.name}</span>
+              <span class="truncate text-3xl leading-tight text-gold md:text-[44px] {shade}">{profile.name}</span>
               <span class="flex items-baseline gap-4 {shade}">
                 <span class="num text-[26px]">UID:{profile.id}</span>
                 <span class="text-sm text-soft">Account <span class="num text-lg text-white">{profile.account_id}</span></span>
@@ -176,7 +176,7 @@
             {/if}
           </div>
 
-          <div class={[glass, 'absolute top-[84px] right-5 bottom-5 flex w-[320px] flex-col gap-3 p-4']}>
+          <div class={[glass, 'absolute top-[84px] right-5 bottom-5 flex w-[320px] flex-col gap-3 p-4 max-md:relative max-md:inset-auto max-md:mx-3 max-md:mb-3 max-md:w-auto']}>
             <dl aria-label="Data" class="m-0 grid grid-cols-2 gap-1.5">
               {#each data as d (d.k)}
                 <a href="/commanders/{id}/{d.to}" use:link class="flex flex-col rounded bg-white/6 px-3 py-1.5 text-white no-underline hover:bg-white/12">
@@ -210,9 +210,9 @@
       {/snippet}
 
       {#if painting}
-        <SkinArt {painting} name={profile.secretary?.name ?? profile.name} class="h-[760px]" {tools}>{@render overlay()}</SkinArt>
+        <SkinArt {painting} name={profile.secretary?.name ?? profile.name} class="min-h-[560px] md:h-[760px]" {tools}>{@render overlay()}</SkinArt>
       {:else}
-        <div class="relative h-[760px] overflow-hidden rounded bg-[radial-gradient(ellipse_at_42%_38%,#3a4670_0%,#222a44_45%,#121624_100%)]">
+        <div class="relative min-h-[560px] overflow-hidden rounded md:h-[760px] bg-[radial-gradient(ellipse_at_42%_38%,#3a4670_0%,#222a44_45%,#121624_100%)]">
           <div class="absolute top-5 right-5">{@render tools()}</div>
           {@render overlay()}
         </div>

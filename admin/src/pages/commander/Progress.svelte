@@ -7,6 +7,7 @@
   import Panel from '../../components/Panel.svelte'
   import VirtualGrid from '../../components/VirtualGrid.svelte'
   import Seg from '../../components/Seg.svelte'
+  import Activities from './Activities.svelte'
   import { count } from '../../lib/format'
   import { fuzzy } from '../../lib/fuzzy'
   import { link } from '../../lib/router.svelte'
@@ -16,7 +17,7 @@
 
   let { id }: { id: number } = $props()
 
-  type Tab = 'campaign' | 'missions' | 'research' | 'collection' | 'tutorial'
+  type Tab = 'campaign' | 'missions' | 'cruise' | 'research' | 'collection' | 'tutorial'
   let tab = $state<Tab>('campaign')
   let hard = $state(false)
   let picked = $state(-1)
@@ -127,6 +128,7 @@
   const tabs: { value: Tab; label: string }[] = $derived([
     { value: 'campaign', label: `Campaign ${starsDone}★` },
     { value: 'missions', label: `Missions ${missionsDone}/${data?.missions.length ?? 0}` },
+    { value: 'cruise', label: 'Cruise' },
     { value: 'research', label: 'Research' },
     { value: 'collection', label: 'Collection' },
     { value: 'tutorial', label: 'Tutorial' },
@@ -399,6 +401,8 @@
               {/each}
             </div>
           </Panel>
+        {:else if tab === 'cruise'}
+          <Activities {id} only={54} />
         {:else if tab === 'tutorial'}
           <Card title="Tutorial for {summary.name}" class="max-w-[520px]">
             <div class="ip-strip">Guide</div>
