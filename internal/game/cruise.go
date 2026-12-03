@@ -2,10 +2,17 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
+	"github.com/ggmolly/belfast/internal/gamedata"
+	"github.com/ggmolly/belfast/internal/logger"
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
@@ -137,4 +144,113 @@ func (game *Game) cruiseOperation(client *connection.Client, config activityConf
 		return err
 	}
 	return client.Send(reply)
+}
+
+type cruisePassShop struct {
+	Activity uint32
+	Pt       uint32
+}
+
+var cruisePassShops = sync.OnceValues(func() (map[uint32]cruisePassShop, error) {
+	rows, err := gamedata.Table[struct {
+		SubDisplay json.RawMessage `json:"sub_display"`
+	}]("pay_data_display")
+	if err != nil {
+		return nil, err
+	}
+	shops := make(map[uint32]cruisePassShop)
+	for id, row := range rows {
+		var sub []uint32
+		if json.Unmarshal(row.SubDisplay, &sub) != nil || len(sub) == 0 {
+			continue
+		}
+		shop := cruisePassShop{Activity: sub[0]}
+		if len(sub) > 1 {
+			shop.Pt = sub[1]
+		}
+		shops[id] = shop
+	}
+	return shops, nil
+})
+
+func (game *Game) buyCruisePass(client *connection.Client, shopID uint32) (bool, error) {
+	shops, err := cruisePassShops()
+	if err != nil {
+		return false, err
+	}
+	shop, ok := shops[shopID]
+	if !ok {
+		return false, nil
+	}
+	ctx, now := context.Background(), time.Now()
+	config, open, err := game.commanderActivity(ctx, client.CommanderID, shop.Activity, now)
+	if err != nil || !open || config.Type != activityTypeCruise {
+		return false, err
+	}
+	state, err := activityState(ctx, game.DB.Queries, client.CommanderID, config)
+	if err != nil {
+		return false, err
+	}
+	if state.Data2 == 1 {
+		return true, client.Send(&protobuf.SC_11502{Result: proto.Uint32(6), PayId: proto.String(""), Url: proto.String(""), OrderSign: proto.String("")})
+	}
+	tables, err := adminActivityTables()
+	if err != nil {
+		return false, err
+	}
+	stopTime := uint32(0)
+	if !config.Time.End.IsZero() {
+		stopTime = uint32(config.Time.End.Unix())
+	} else {
+		own, err := commanderActivities(ctx, game.DB.Queries, client.CommanderID, now)
+		if err != nil {
+			return false, err
+		}
+		stopTime = own[config.ID]
+	}
+	if err := client.Send(&protobuf.SC_11502{Result: proto.Uint32(9999), PayId: proto.String(""), Url: proto.String(""), OrderSign: proto.String("")}); err != nil {
+		return true, err
+	}
+	err = game.tx(ctx, client, func(tx *Tx) error {
+		state, err := activityState(ctx, tx.Queries, client.CommanderID, config)
+		if err != nil {
+			return err
+		}
+		if state.Data2 == 1 {
+			return errRefused
+		}
+		pt, err := tx.cruisePt()
+		if err != nil {
+			return err
+		}
+		pt += shop.Pt
+		if targets := tables.passes[config.ID].Target; len(targets) > 0 {
+			pt = min(pt, targets[len(targets)-1])
+		}
+		tx.event(TaskEvent{SubType: TaskSubCruisePt, Count: pt})
+		state.Data1, state.Data2 = pt, 1
+		if err := tx.SaveActivity(ctx, db.SaveActivityParams(state)); err != nil {
+			return err
+		}
+		fleets, err := activityFleets(ctx, tx.Queries, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		lists, err := activityKeyValues(ctx, tx.Queries, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		info := activityInfo(config, state, stopTime, fleets[config.ID])
+		info.Data2List = cruiseBonusClaims(lists[config.ID])
+		tx.push(&protobuf.SC_11201{ActivityInfo: info})
+		tx.push(&protobuf.SC_11503{ShopId: proto.Uint32(shopID), PayId: proto.String(""), Gem: proto.Uint32(0), GemFree: proto.Uint32(0)})
+		return nil
+	})
+	if refused(err) {
+		err = nil
+	}
+	if err == nil {
+		logger.WithFields("Charge", logger.FieldValue("commander", client.CommanderID), logger.FieldValue("shop", shopID), logger.FieldValue("activity", config.ID)).Info("cruise pass unlocked without payment")
+	}
+	return true, err
 }

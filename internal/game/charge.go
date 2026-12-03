@@ -32,12 +32,14 @@ var errChargeDisabled error = refusal{"charging disabled", 5002}
 // a pass bought with money). On result 0 the client calls the platform SDK's
 // pay (SdkPay / YoStarPay) with the shop_template product and the pay id:
 // a real purchase on the player's store account. Belfast must never let
-// that happen, so it always refuses with 5002, which the client shows as
-// the payment processor being under maintenance without calling the SDK or
-// starting its payment wait (ShopsProxy:addWaitTimer).
-//
-//belfast:static
+// that happen, so it refuses with 5002, which the client shows as the
+// payment processor being under maintenance without calling the SDK or
+// starting its payment wait (ShopsProxy:addWaitTimer). A running cruise
+// pass is unlocked for free instead (buyCruisePass), still without result 0.
 func (game *Game) handleCharge(client *connection.Client, req *protobuf.CS_11501) error {
+	if handled, err := game.buyCruisePass(client, req.GetShopId()); handled || err != nil {
+		return err
+	}
 	logger.WithFields("Charge", logger.FieldValue("commander", client.CommanderID), logger.FieldValue("shop", req.GetShopId()), logger.FieldValue("device", req.GetDevice())).Info("purchase refused: no payment provider")
 	return client.Send(&protobuf.SC_11502{Result: result(errChargeDisabled), PayId: proto.String(""), Url: proto.String(""), OrderSign: proto.String("")})
 }

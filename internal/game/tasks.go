@@ -47,6 +47,7 @@ const (
 	TaskSubStars         = 1026 // main campaign stars (absolute)
 	TaskSubSortieExp     = 1041 // ship EXP earned from sorties
 	TaskSubTechPoints    = 1050 // Fleet Technology points (absolute), target: nation id, 0 for all
+	TaskSubFinishTasks   = 90
 )
 
 // Sub types whose event carries the current value (a level, a total) rather
@@ -673,8 +674,31 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 			row := stored[[2]uint32{activity.id, task.taskID}]
 			activity.tasks[i].progress, activity.tasks[i].finished = row.Progress, row.Finished
 		}
+		finishedTasksProgress(activity)
 	}
 	return nil
+}
+
+func finishedTasksProgress(activity taskActivity) {
+	finished := map[uint32]bool{}
+	for _, task := range activity.tasks {
+		if task.finished {
+			finished[task.taskID] = true
+		}
+	}
+	for i, task := range activity.tasks {
+		config, ok := taskConfigs[task.taskID]
+		if !ok || task.finished || config.SubType != TaskSubFinishTasks {
+			continue
+		}
+		var count uint32
+		for _, id := range config.target.ids {
+			if finished[id] {
+				count++
+			}
+		}
+		activity.tasks[i].progress = min(count, config.TargetNum)
+	}
 }
 
 // activityTaskIDs lists an activity's tasks: config_data holds them, except
@@ -934,10 +958,42 @@ func (game *Game) handleSubmitActivityTasks(client *connection.Client, req *prot
 	if err != nil {
 		return err
 	}
+	if err := game.pushFinishedTasksProgress(ctx, client, req.GetActId(), claimed); err != nil {
+		return err
+	}
 	if err := client.Push(&protobuf.SC_20204{Info: []*protobuf.ACT_TASK_LIST{removed}}); err != nil {
 		return err
 	}
 	return client.Send(reply)
+}
+
+func (game *Game) pushFinishedTasksProgress(ctx context.Context, client *connection.Client, actID uint32, before []activityTask) error {
+	activities, err := game.activityTaskLists(ctx, game.DB.Queries, client.CommanderID, time.Now())
+	if err != nil {
+		return err
+	}
+	info := &protobuf.ACT_TASK_LIST{ActId: proto.Uint32(actID)}
+	for _, activity := range activities {
+		if activity.id != actID {
+			continue
+		}
+		for _, task := range activity.tasks {
+			config, ok := taskConfigs[task.taskID]
+			if !ok || task.finished || config.SubType != TaskSubFinishTasks {
+				continue
+			}
+			for _, claimed := range before {
+				if slices.Contains(config.target.ids, claimed.taskID) {
+					info.Tasks = append(info.Tasks, &protobuf.ACT_TASK{Id: proto.Uint32(task.taskID), Progress: proto.Uint32(task.progress)})
+					break
+				}
+			}
+		}
+	}
+	if len(info.Tasks) == 0 {
+		return nil
+	}
+	return client.Push(&protobuf.SC_20202{Info: []*protobuf.ACT_TASK_LIST{info}})
 }
 
 // finishActivityTasks claims an activity's tasks: they are stored finished
