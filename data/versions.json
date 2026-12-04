@@ -1,22 +1,22 @@
 {
   "CN": {
-    "client": "9.7.445",
-    "lua": "69edd04e6d"
+    "client": "9.7.461",
+    "lua": "740d08b69c"
   },
   "EN": {
-    "client": "9.3.397",
-    "lua": "26a482d995"
+    "client": "9.3.400",
+    "lua": "740d08b69c"
   },
   "JP": {
-    "client": "9.3.511",
-    "lua": "69edd04e6d"
+    "client": "9.3.522",
+    "lua": "740d08b69c"
   },
   "KR": {
-    "client": "8.5.85",
-    "lua": "69edd04e6d"
+    "client": "8.5.89",
+    "lua": "740d08b69c"
   },
   "TW": {
-    "client": "8.5.210",
-    "lua": "69edd04e6d"
+    "client": "8.5.215",
+    "lua": "740d08b69c"
   }
 }
