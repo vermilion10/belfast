@@ -141,8 +141,9 @@ type TaskEvent struct {
 // keeps as finished (initTaskInfo's finishData): the Dev. Dock reads a
 // research's state from them (ShipBluePrint:getTaskStateById,
 // isFinishPrevTask). So are the claimed tasks of a running mini-event's task
-// list (Activity:canPermanentFinish) and of a running returning player
-// campaign (RefluxTaskView).
+// list (Activity:canPermanentFinish), of a running task list event (the
+// Omen pages read a claimed task from getFinishTaskById) and of a running
+// returning player campaign (RefluxTaskView).
 func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*protobuf.SC_20001, error) {
 	tasks, err := queries.ListTasks(ctx, commanderID)
 	if err != nil {
@@ -152,11 +153,19 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 	if err != nil {
 		return nil, err
 	}
-	reflux, err := refluxClaimedTasks(ctx, queries, commanderID, time.Now())
+	now := time.Now()
+	reflux, err := refluxClaimedTasks(ctx, queries, commanderID, now)
 	if err != nil {
 		return nil, err
 	}
 	maps.Copy(kept, reflux)
+	for _, config := range openActivities(now) {
+		if config.Type == activityTypeTaskList {
+			for _, id := range config.tasks {
+				kept[id] = true
+			}
+		}
+	}
 	msg := &protobuf.SC_20001{Info: make([]*protobuf.TASKINFO, len(tasks))}
 	for i, task := range tasks {
 		msg.Info[i] = &protobuf.TASKINFO{
