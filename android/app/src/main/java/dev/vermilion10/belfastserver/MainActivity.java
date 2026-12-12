@@ -50,6 +50,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -59,6 +62,9 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_IMPORT = 1;
     private static final int REQUEST_EXPORT = 2;
+    private static final int REQUEST_ASSETS = 3;
+    private static final Pattern PACK_ENTRY = Pattern.compile("[0-9a-f]{32}");
+    private boolean importingAssets;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -314,6 +320,11 @@ public class MainActivity extends Activity {
         row2.addView(button("Import DB", COLOR_GREY, v -> importDatabase()), weight());
         row2.addView(button("Export DB", COLOR_GREY, v -> exportDatabase()), weight());
         statusCard.addView(row2, topMargin(dp(8)));
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.addView(button("Import assets", COLOR_GREY, v -> importAssets()), weight());
+        statusCard.addView(row3, topMargin(dp(8)));
         root.addView(statusCard, topMargin(dp(12)));
 
         settingsCard = card();
@@ -700,6 +711,77 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_EXPORT);
     }
 
+    private File assetPackDir() {
+        return new File(new File(databaseFile().getParentFile(), "assets"), "pack");
+    }
+
+    private void importAssets() {
+        if (importingAssets) {
+            toast("An asset pack is already being imported.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(intent, REQUEST_ASSETS);
+    }
+
+    private void importAssetPack(Uri uri) {
+        importingAssets = true;
+        toast("Importing the asset pack...");
+        BelfastService.log("Importing asset pack...");
+        new Thread(() -> {
+            String result;
+            try {
+                File dir = assetPackDir();
+                dir.mkdirs();
+                int count = 0;
+                byte[] buffer = new byte[64 * 1024];
+                try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                    if (raw == null) {
+                        throw new IOException("could not open the file");
+                    }
+                    ZipInputStream zip = new ZipInputStream(raw);
+                    ZipEntry entry;
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (entry.isDirectory() || !PACK_ENTRY.matcher(entry.getName()).matches()) {
+                            continue;
+                        }
+                        File target = new File(dir, entry.getName());
+                        File part = new File(dir, entry.getName() + ".part");
+                        try (OutputStream out = new FileOutputStream(part)) {
+                            int n;
+                            while ((n = zip.read(buffer)) > 0) {
+                                out.write(buffer, 0, n);
+                            }
+                        }
+                        if (!part.renameTo(target)) {
+                            part.delete();
+                            throw new IOException("could not write " + target.getName());
+                        }
+                        count++;
+                        if (count % 2000 == 0) {
+                            BelfastService.log("Asset pack: " + count + " bundles imported...");
+                        }
+                    }
+                }
+                if (count == 0) {
+                    result = "No bundles found. Pick a pack made by the assetpack tool.";
+                } else {
+                    result = "Asset pack imported: " + count + " bundles.";
+                }
+            } catch (IOException e) {
+                result = "Asset pack import failed: " + e.getMessage();
+            }
+            String message = result;
+            BelfastService.log(message);
+            runOnUiThread(() -> {
+                importingAssets = false;
+                toast(message);
+            });
+        }).start();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -707,6 +789,10 @@ public class MainActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQUEST_ASSETS) {
+            importAssetPack(uri);
+            return;
+        }
         try {
             if (requestCode == REQUEST_IMPORT) {
                 File db = databaseFile();

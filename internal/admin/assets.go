@@ -240,6 +240,11 @@ func (assets *assets) cached(key string, make func() ([]byte, error)) (string, e
 
 // fetch downloads <cdn>/android/<file> from the region's asset CDN.
 func (assets *assets) fetch(file string) ([]byte, error) {
+	if md5, ok := strings.CutPrefix(file, "resource/"); ok && len(md5) == 32 && !strings.ContainsAny(md5, `/\.`) {
+		if data, err := os.ReadFile(filepath.Join(assets.dir, "pack", md5)); err == nil {
+			return data, nil
+		}
+	}
 	cdn, ok := gateway.AssetCDN[region.Current()]
 	if !ok {
 		return nil, fmt.Errorf("no asset CDN for region %s", region.Current())
