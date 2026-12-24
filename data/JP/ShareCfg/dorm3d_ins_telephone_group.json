@@ -1,6 +1,8 @@
 {
 "10517301":{"background":"voice_placeholder","content":[11,110602],"id":10517301,"name":"ビデオ通話・ニュージャージー","ship_group":10517,"type":1,"unlock_desc":"艦船「ニュージャージー」を入手する"},
 "10517302":{"background":"voice_placeholder","content":[11,110603],"id":10517302,"name":"ビデオ通話・ニュージャージー","ship_group":10517,"type":1,"unlock_desc":"ニュージャージー親愛度Lv12で解放"},
+"10710301":{"background":"voice_placeholder","content":[23,230601],"id":10710301,"name":"通話・ヨークタウン1","ship_group":10710,"type":1,"unlock_desc":"ヨークタウンの部屋を1回訪問する"},
+"10710302":{"background":"voice_placeholder","content":[23,230602],"id":10710302,"name":"通話・ヨークタウン2","ship_group":10710,"type":1,"unlock_desc":"ヨークタウン親密度Lv12で解放"},
 "20707301":{"background":"voice_placeholder","content":[22,220601],"id":20707301,"name":"ビデオ通話・インプラカブル","ship_group":20707,"type":1,"unlock_desc":"艦船「インプラカブル」を入手す"},
 "20707302":{"background":"voice_placeholder","content":[22,220602],"id":20707302,"name":"ビデオ通話・インプラカブル","ship_group":20707,"type":1,"unlock_desc":"インプラカブル親愛度Lv12で解放"},
 "30707301":{"background":"voice_placeholder","content":[12,120601],"id":30707301,"name":"ビデオ通話・大鳳","ship_group":30707,"type":1,"unlock_desc":"艦船「大鳳」を入手する"},

@@ -1,5 +1,6 @@
 {
 "10517":{"asset_name":"Xinzexi_DB","bind_room":11,"default_appellation":"指揮官","id":10517,"name":"ニュージャージー","skin_model":105171},
+"10710":{"asset_name":"yuekecheng2_DB","bind_room":23,"default_appellation":"指揮官","id":10710,"name":"ヨークタウン","skin_model":107101},
 "19903":{"asset_name":"Ankeleiqi_DB","bind_room":3,"default_appellation":"せんせい","id":19903,"name":"アンカレッジ","skin_model":199031},
 "20220":{"asset_name":"tianlangxing_db","bind_room":1,"default_appellation":"ご主人様","id":20220,"name":"シリアス","skin_model":202201},
 "20707":{"asset_name":"Yuanchou_DB","bind_room":22,"default_appellation":"指揮官","id":20707,"name":"インプラカブル","skin_model":207071},

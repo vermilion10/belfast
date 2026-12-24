@@ -1,6 +1,8 @@
 {
 "10517301":{"background":"voice_placeholder","content":[11,110602],"id":10517301,"name":"Video Call - New Jersey","ship_group":10517,"type":1,"unlock_desc":"Visit New Jersey's private quarters."},
 "10517302":{"background":"voice_placeholder","content":[11,110603],"id":10517302,"name":"Video Call - New Jersey","ship_group":10517,"type":1,"unlock_desc":"Reach New Jersey Intimacy Lv. 14"},
+"10710301":{"background":"voice_placeholder","content":[23,230601],"id":10710301,"name":"Video Call - Yorktown 1","ship_group":10710,"type":1,"unlock_desc":"Visit Yorktown's private quarters 1 time."},
+"10710302":{"background":"voice_placeholder","content":[23,230602],"id":10710302,"name":"Video Call - Yorktown 2","ship_group":10710,"type":1,"unlock_desc":"Reach Yorktown Intimacy Lv. 12"},
 "20707301":{"background":"voice_placeholder","content":[22,220601],"id":20707301,"name":"Video Call - Implacable","ship_group":20707,"type":1,"unlock_desc":"Visit Implacable's private quarters."},
 "20707302":{"background":"voice_placeholder","content":[22,220602],"id":20707302,"name":"Video Call - Implacable","ship_group":20707,"type":1,"unlock_desc":"Reach Implacable Intimacy Lv. 12"},
 "30707301":{"background":"voice_placeholder","content":[12,120601],"id":30707301,"name":"Video Call – Taihou","ship_group":30707,"type":1,"unlock_desc":"Visit Taihou's private quarters."},
