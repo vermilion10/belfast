@@ -78,13 +78,11 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          short_sha="${GITHUB_SHA::7}"
+          version="$(tr -d '[:space:]' < VERSION)"
           chmod +x gradlew
-          ./gradlew assembleRelease --console=plain \
-            -PversionCode="$BUILD_NUMBER" \
-            -PversionName="build $BUILD_NUMBER ($short_sha)"
+          ./gradlew assembleRelease --console=plain -PversionCode="$BUILD_NUMBER"
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk "../dist/belfast-server-$BUILD_NUMBER.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../dist/belfast-server-$version-build$BUILD_NUMBER.apk"
 
       - name: Publish the release
         env:
@@ -92,9 +90,10 @@ jobs:
         run: |
           short_sha="${GITHUB_SHA::7}"
           subject="$(git log -1 --format=%s)"
-          gh release create "android-v$BUILD_NUMBER" "dist/belfast-server-$BUILD_NUMBER.apk" \
+          version="$(tr -d '[:space:]' < android/VERSION)"
+          gh release create "android-v$BUILD_NUMBER" "dist/belfast-server-$version-build$BUILD_NUMBER.apk" \
             --target "$GITHUB_SHA" \
-            --title "Belfast Server build $BUILD_NUMBER" \
+            --title "Belfast Server $version (build $BUILD_NUMBER)" \
             --notes "Android app built from ${short_sha}: ${subject}"
 
       - name: Remove old releases

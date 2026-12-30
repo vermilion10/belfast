@@ -60,11 +60,13 @@ func register[Req any, PReq interface {
 	handlers[id] = append(handlers[id], func(client *connection.Client, payload []byte) error {
 		req := PReq(new(Req))
 		if lenient && len(payload) == 1 {
+			client.SetRequest(req)
 			return fn(client, req)
 		}
 		if err := proto.Unmarshal(payload, req); err != nil {
 			return fmt.Errorf("decoding %x: %w", payload, err)
 		}
+		client.SetRequest(req)
 		return fn(client, req)
 	})
 }

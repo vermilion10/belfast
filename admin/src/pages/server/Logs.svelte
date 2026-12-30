@@ -67,6 +67,16 @@
     const fields = event.fields.map(([k, v]) => `${k}=${v || '-'}`).join(' ')
     return [date, event.level, event.scope, fields, event.message].filter(Boolean).join(' | ')
   }
+  function download() {
+    const at = new Date()
+    const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}`
+    const url = URL.createObjectURL(new Blob([shown.map(raw).join('\n') + '\n'], { type: 'text/plain' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `belfast-log-${stamp}.txt`
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   function who(id: number): string {
     return `${names[id] || 'Commander'} #${id}`
   }
@@ -130,6 +140,7 @@
     <svg aria-hidden="true" viewBox="0 0 24 24" class="absolute left-3 size-5" fill="none" stroke="#6b7386" stroke-width="2.4"><circle cx="11" cy="11" r="7" /><path d="M16 16l5 5" stroke-linecap="round" /></svg>
     <input type="search" class="ip-field w-[310px] pl-10" placeholder="Scope, packet or commander" bind:value={query} />
   </label>
+  <button type="button" class="ip-btn2" disabled={shown.length === 0} title="Download the lines shown as a text file" onclick={download}>Download</button>
 {/snippet}
 
 <Page title="Logs" sub="RECORDS" back="/" {actions}>

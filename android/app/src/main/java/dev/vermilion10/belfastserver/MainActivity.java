@@ -48,6 +48,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -63,6 +66,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 1;
     private static final int REQUEST_EXPORT = 2;
     private static final int REQUEST_ASSETS = 3;
+    private static final int REQUEST_LOG = 4;
     private static final Pattern PACK_ENTRY = Pattern.compile("[0-9a-f]{32}");
     private boolean importingAssets;
 
@@ -73,6 +77,7 @@ public class MainActivity extends Activity {
     private EditText portField;
     private EditText passwordField;
     private CompoundButton adminRemote;
+    private CompoundButton detailedLog;
     private Button startButton;
     private Button stopButton;
     private TextView logView;
@@ -101,6 +106,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(BelfastService.PREFS, MODE_PRIVATE);
+        BelfastService.openLogFile(this);
         setContentView(buildLayout());
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -160,7 +166,7 @@ public class MainActivity extends Activity {
             }
             String body;
             try (InputStream in = connection.getInputStream()) {
-                body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                body = new String(BelfastService.readAll(in), StandardCharsets.UTF_8);
             }
             JSONArray releases = new JSONArray(body);
             Release best = null;
@@ -317,13 +323,14 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(button("Admin panel", COLOR_GREY, v -> openAdmin()), weight());
-        row2.addView(button("Import DB", COLOR_GREY, v -> importDatabase()), weight());
-        row2.addView(button("Export DB", COLOR_GREY, v -> exportDatabase()), weight());
+        row2.addView(button("Import assets", COLOR_GREY, v -> importAssets()), weight());
         statusCard.addView(row2, topMargin(dp(8)));
 
         LinearLayout row3 = new LinearLayout(this);
         row3.setOrientation(LinearLayout.HORIZONTAL);
-        row3.addView(button("Import assets", COLOR_GREY, v -> importAssets()), weight());
+        row3.addView(button("Import DB", COLOR_GREY, v -> importDatabase()), weight());
+        row3.addView(button("Export DB", COLOR_GREY, v -> exportDatabase()), weight());
+        row3.addView(button("Export log", COLOR_GREY, v -> exportLog()), weight());
         statusCard.addView(row3, topMargin(dp(8)));
         root.addView(statusCard, topMargin(dp(12)));
 
@@ -337,17 +344,10 @@ public class MainActivity extends Activity {
         passwordField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         passwordField.setText(prefs.getString(BelfastService.PREF_PASSWORD, ""));
         settingsCard.addView(labeled("Admin panel password", passwordField), topMargin(dp(8)));
-        Switch remote = new Switch(this);
-        remote.setText("Admin panel reachable from other devices");
-        remote.setTextColor(COLOR_SOFT);
-        remote.setTextSize(14);
-        ColorStateList thumb = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{COLOR_CYAN, 0xFFB1B5BD});
-        ColorStateList track = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x882FB9F2, 0x55FFFFFF});
-        remote.setThumbTintList(thumb);
-        remote.setTrackTintList(track);
-        remote.setChecked(prefs.getBoolean(BelfastService.PREF_ADMIN_REMOTE, false));
-        adminRemote = remote;
-        settingsCard.addView(remote, topMargin(dp(10)));
+        adminRemote = toggle("Admin panel reachable from other devices", BelfastService.PREF_ADMIN_REMOTE);
+        settingsCard.addView(adminRemote, topMargin(dp(10)));
+        detailedLog = toggle("Detailed log, for tracking down a problem", BelfastService.PREF_DETAILED_LOG);
+        settingsCard.addView(detailedLog, topMargin(dp(10)));
         root.addView(settingsCard, topMargin(dp(10)));
 
         LinearLayout tabs = new LinearLayout(this);
@@ -493,6 +493,17 @@ public class MainActivity extends Activity {
         box.addView(text);
         box.addView(field);
         return box;
+    }
+
+    private Switch toggle(String label, String preference) {
+        Switch toggle = new Switch(this);
+        toggle.setText(label);
+        toggle.setTextColor(COLOR_SOFT);
+        toggle.setTextSize(14);
+        toggle.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{COLOR_CYAN, 0xFFB1B5BD}));
+        toggle.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x882FB9F2, 0x55FFFFFF}));
+        toggle.setChecked(prefs.getBoolean(preference, false));
+        return toggle;
     }
 
     private Button button(String text, int color, View.OnClickListener listener) {
@@ -667,6 +678,7 @@ public class MainActivity extends Activity {
                 .putInt(BelfastService.PREF_PORT, port)
                 .putString(BelfastService.PREF_PASSWORD, password)
                 .putBoolean(BelfastService.PREF_ADMIN_REMOTE, adminRemote.isChecked())
+                .putBoolean(BelfastService.PREF_DETAILED_LOG, detailedLog.isChecked())
                 .apply();
         startForegroundService(new Intent(this, BelfastService.class).setAction(BelfastService.ACTION_START));
     }
@@ -709,6 +721,32 @@ public class MainActivity extends Activity {
                 .setType("application/octet-stream")
                 .putExtra(Intent.EXTRA_TITLE, "belfast.db");
         startActivityForResult(intent, REQUEST_EXPORT);
+    }
+
+    private void exportLog() {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date());
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, "belfast-log-" + stamp + ".txt");
+        startActivityForResult(intent, REQUEST_LOG);
+    }
+
+    private void writeLog(Uri uri) {
+        new Thread(() -> {
+            String result;
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) {
+                    throw new IOException("could not open the file");
+                }
+                BelfastService.exportLog(this, out);
+                result = "Log exported.";
+            } catch (IOException e) {
+                result = "Log export failed: " + e.getMessage();
+            }
+            String message = result;
+            runOnUiThread(() -> toast(message));
+        }, "log-export").start();
     }
 
     private File assetPackDir() {
@@ -791,6 +829,10 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == REQUEST_ASSETS) {
             importAssetPack(uri);
+            return;
+        }
+        if (requestCode == REQUEST_LOG) {
+            writeLog(uri);
             return;
         }
         try {

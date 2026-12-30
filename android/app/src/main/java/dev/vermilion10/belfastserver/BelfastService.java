@@ -15,7 +15,9 @@ import android.os.IBinder;
 import android.os.PowerManager;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,10 +27,13 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -46,15 +51,20 @@ public class BelfastService extends Service {
     public static final String PREF_PORT = "port";
     public static final String PREF_PASSWORD = "password";
     public static final String PREF_ADMIN_REMOTE = "admin_remote";
+    public static final String PREF_DETAILED_LOG = "detailed_log";
     public static final int DEFAULT_PORT = 8080;
     public static final int ADMIN_PORT = 8081;
 
     private static final String CHANNEL_ID = "server";
     private static final int NOTIFICATION_ID = 1;
     private static final int LOG_LINES = 300;
+    private static final long LOG_FILE_LIMIT = 5L * 1024 * 1024;
 
     // State shared with the activity.
     private static final ArrayDeque<String> logLines = new ArrayDeque<>();
+    private static File logFile;
+    private static OutputStream logOut;
+    private static long logSize;
     private static volatile boolean running;
     private static volatile String serverAddress = "";
 
@@ -78,11 +88,102 @@ public class BelfastService extends Service {
     }
 
     static void log(String line) {
+        String time = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(new Date());
+        append(line, time + " | APP | " + line);
+    }
+
+    private static void append(String shown, String written) {
         synchronized (logLines) {
-            logLines.addLast(line);
+            logLines.addLast(shown);
             while (logLines.size() > LOG_LINES) {
                 logLines.removeFirst();
             }
+            writeLogFile(written);
+        }
+    }
+
+    static void openLogFile(Context context) {
+        synchronized (logLines) {
+            if (logFile == null) {
+                logFile = new File(context.getFilesDir(), "belfast.log");
+            }
+        }
+    }
+
+    private static File previousLogFile() {
+        return new File(logFile.getParentFile(), "belfast.previous.log");
+    }
+
+    private static void writeLogFile(String line) {
+        if (logFile == null) {
+            return;
+        }
+        try {
+            if (logOut == null) {
+                logOut = new FileOutputStream(logFile, true);
+                logSize = logFile.length();
+            }
+            if (logSize > LOG_FILE_LIMIT) {
+                logOut.close();
+                logOut = null;
+                if (!logFile.renameTo(previousLogFile())) {
+                    logFile.delete();
+                }
+                logOut = new FileOutputStream(logFile, true);
+                logSize = 0;
+            }
+            byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);
+            logOut.write(bytes);
+            logSize += bytes.length;
+        } catch (IOException e) {
+            logOut = null;
+        }
+    }
+
+    static void exportLog(Context context, OutputStream out) throws IOException {
+        openLogFile(context);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, MODE_PRIVATE);
+        String header = "Belfast Server " + BuildConfig.VERSION_NAME
+                + "\nGame data: " + gameVersion(context)
+                + "\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                + "\nExported: " + new SimpleDateFormat("dd/MM/yyyy HH:mm:ss Z", Locale.US).format(new Date())
+                + "\nServer running: " + (running ? "yes" : "no")
+                + "\nDetailed log: " + (prefs.getBoolean(PREF_DETAILED_LOG, false) ? "on" : "off")
+                + "\n\n";
+        File current;
+        File previous;
+        synchronized (logLines) {
+            current = logFile;
+            previous = previousLogFile();
+        }
+        out.write(header.getBytes(StandardCharsets.UTF_8));
+        copyTail(previous, out);
+        copyTail(current, out);
+    }
+
+    private static void copyTail(File file, OutputStream out) throws IOException {
+        if (!file.exists()) {
+            return;
+        }
+        try (FileInputStream in = new FileInputStream(file)) {
+            long skipped = in.getChannel().size() - LOG_FILE_LIMIT - 64 * 1024;
+            if (skipped > 0) {
+                in.getChannel().position(skipped);
+                out.write("[older lines left out]\n".getBytes(StandardCharsets.UTF_8));
+            }
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                out.write(buffer, 0, n);
+            }
+        }
+    }
+
+    static String gameVersion(Context context) {
+        try {
+            return readAsset(context, "game.version").trim();
+        } catch (IOException e) {
+            return "unknown";
         }
     }
 
@@ -119,6 +220,7 @@ public class BelfastService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        openLogFile(this);
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_STOP.equals(action)) {
             stopServer();
@@ -145,6 +247,8 @@ public class BelfastService extends Service {
             int port = prefs.getInt(PREF_PORT, DEFAULT_PORT);
             String password = prefs.getString(PREF_PASSWORD, "");
             boolean adminRemote = prefs.getBoolean(PREF_ADMIN_REMOTE, false);
+            boolean detailedLog = prefs.getBoolean(PREF_DETAILED_LOG, false);
+            log("Belfast Server " + BuildConfig.VERSION_NAME + ", game data " + gameVersion(this));
 
             String host = lanAddress();
             if (host == null) {
@@ -172,6 +276,9 @@ public class BelfastService extends Service {
             env.put("BELFAST_DATA", new File(getFilesDir(), "data").getAbsolutePath());
             env.put("HOME", getFilesDir().getAbsolutePath());
             env.put("TMPDIR", getCacheDir().getAbsolutePath());
+            if (detailedLog) {
+                env.put("LOG_LEVEL", "debug");
+            }
             if (!password.isEmpty()) {
                 env.put("BELFAST_ADMIN_PASSWORD", password);
             }
@@ -215,20 +322,17 @@ public class BelfastService extends Service {
     }
 
     private void pipeOutput(InputStream stream) throws IOException {
-        File logFile = new File(getFilesDir(), "belfast.log");
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
-             OutputStream out = new FileOutputStream(logFile, true)) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                log(line);
-                out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                append(line, line);
             }
         }
     }
 
     /** Extracts the bundled game data when it is missing or out of date. */
     private void extractData() throws IOException {
-        String version = readAsset("data.version").trim();
+        String version = readAsset(this, "data.version").trim();
         File dataDir = new File(getFilesDir(), "data");
         File marker = new File(dataDir, ".version");
         if (marker.exists() && version.equals(readFile(marker).trim())) {
@@ -266,15 +370,25 @@ public class BelfastService extends Service {
         log("Game data ready.");
     }
 
-    private String readAsset(String name) throws IOException {
-        try (InputStream in = getAssets().open(name)) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    private static String readAsset(Context context, String name) throws IOException {
+        try (InputStream in = context.getAssets().open(name)) {
+            return new String(readAll(in), StandardCharsets.UTF_8);
         }
+    }
+
+    static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
     }
 
     private static String readFile(File file) throws IOException {
         try (InputStream in = new java.io.FileInputStream(file)) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(readAll(in), StandardCharsets.UTF_8);
         }
     }
 

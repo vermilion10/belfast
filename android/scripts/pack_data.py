@@ -4,10 +4,12 @@ Usage: pack_data.py <belfast checkout> <assets dir> [region]
 
 Writes <assets dir>/data.zip (the files under data/<region>) and
 <assets dir>/data.version, a hash of their names and contents, which the app
-compares to decide whether to extract the data again.
+compares to decide whether to extract the data again. <assets dir>/game.version
+names the region and the game version the data comes from.
 """
 
 import hashlib
+import json
 import os
 import sys
 import zipfile
@@ -39,6 +41,10 @@ def main() -> None:
 
     with open(os.path.join(assets, "data.version"), "w") as f:
         f.write(digest.hexdigest()[:16])
+    with open(os.path.join("data", "versions.json"), encoding="utf-8") as f:
+        client = json.load(f)[region]["client"]
+    with open(os.path.join(assets, "game.version"), "w") as f:
+        f.write(f"{region} {client}")
     print(f"data.zip: {os.path.getsize(out) // (1024 * 1024)} MB")
 
 

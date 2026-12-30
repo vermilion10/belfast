@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	queue "gopkg.in/eapache/queue.v1"
@@ -19,6 +21,7 @@ import (
 const (
 	packetQueueSize = 512
 	packetPoolSize  = 128
+	requestLogSize  = 400
 )
 
 var (
@@ -57,6 +60,9 @@ type Client struct {
 	pushBuffer  []byte
 	trailBuffer []byte
 	packetIndex int // index of the packet being handled, echoed in replies
+
+	requestID int
+	request   proto.Message
 
 	packetQueue  *queue.Queue
 	queueMu      sync.Mutex
@@ -103,11 +109,42 @@ func (client *Client) logRefusal(msg proto.Message) {
 		return
 	}
 	id, _ := protocol.ServerPacketID(msg)
-	logger.WithFields("Client",
+	fields := []logger.Field{
 		logger.FieldValue("reply", id),
 		logger.FieldValue("result", reflect.Get(field).Uint()),
 		logger.FieldValue("commander", client.CommanderID),
-	).Warn("request refused")
+	}
+	message := "request refused"
+	if client.requestID != 0 {
+		fields = append(fields, logger.FieldValue("request", client.requestID))
+		if client.request != nil && client.CommanderID != 0 {
+			message += ": " + requestText(client.request)
+		}
+	}
+	logger.WithFields("Client", fields...).Warn(message)
+}
+
+var secretFields = []protoreflect.Name{"password", "key", "check_key", "server_ticket"}
+
+func requestText(req proto.Message) string {
+	fields := req.ProtoReflect().Descriptor().Fields()
+	for _, name := range secretFields {
+		if field := fields.ByName(name); field != nil && field.Kind() == protoreflect.StringKind {
+			return "(contents hidden)"
+		}
+	}
+	text := []rune(strings.Join(strings.Fields(prototext.MarshalOptions{}.Format(req)), " "))
+	if len(text) == 0 {
+		return "(empty)"
+	}
+	if len(text) > requestLogSize {
+		return string(text[:requestLogSize]) + "..."
+	}
+	return string(text)
+}
+
+func (client *Client) SetRequest(req proto.Message) {
+	client.request = req
 }
 
 // Push queues a message caused by the request being handled (task progress,
@@ -304,6 +341,8 @@ func (client *Client) handlePacket(packet []byte) error {
 	client.writeMu.Lock()
 	client.packetIndex = header.Index
 	client.writeMu.Unlock()
+	client.requestID, client.request = header.ID, nil
+	defer func() { client.requestID, client.request = 0, nil }()
 	if err := client.server.dispatcher(client, header.ID, packet[protocol.HeaderSize:]); err != nil {
 		client.metrics.handlerErrors.Add(1)
 		return err
