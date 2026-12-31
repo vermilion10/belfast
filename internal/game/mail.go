@@ -153,6 +153,15 @@ func mailStorable(kind, id uint32) bool {
 	case dropTypeIslandDress:
 		_, ok := islandDresses[id]
 		return ok
+	case dropTypeDorm3dFurniture:
+		_, ok := dorm3dFurnitures[id]
+		return ok
+	case dropTypeDorm3dGift:
+		_, ok := dorm3dGifts[id]
+		return ok
+	case dropTypeDorm3dSkin:
+		_, ok := dorm3dSkins[id]
+		return ok
 	}
 	return storableDrop(kind, id)
 }

@@ -20,6 +20,10 @@ const (
 	// warehouse items and outfits, stored in its blob
 	dropIslandItem  = 41
 	dropIslandDress = 46
+
+	dropDormFurniture = 26
+	dropDormGift      = 27
+	dropDormOutfit    = 28
 )
 
 // named is a config table row's name, rarity and icon: the client bundle
@@ -42,7 +46,8 @@ type tableRow struct {
 	// equip_data_template: an upgraded piece's +0
 	Base uint32 `json:"base"`
 	// island_dress_template's rarity
-	Quality uint32 `json:"quality"`
+	Quality  uint32 `json:"quality"`
+	HeadIcon string `json:"head_Icon"`
 }
 
 // names are the config tables' names of what a commander owns, by drop type.
@@ -59,6 +64,10 @@ func (names *names) load() error {
 		dropVItem:       "item_virtual_data_statistics",
 		dropIslandItem:  "island_item_data_template",
 		dropIslandDress: "island_dress_template",
+
+		dropDormFurniture: "dorm3d_furniture_template",
+		dropDormGift:      "dorm3d_gift",
+		dropDormOutfit:    "dorm3d_resource",
 	}
 	raw := make(map[uint32]map[uint32]tableRow, len(tables))
 	for kind, table := range tables {
@@ -129,6 +138,10 @@ func iconBundle(kind uint32, row tableRow, raw map[uint32]map[uint32]tableRow) s
 	case dropIslandItem:
 		// its icon field, a bundle path ("Islandprops/1")
 		return strings.ToLower(row.Icon)
+	case dropDormFurniture, dropDormGift:
+		return strings.ToLower(row.Icon)
+	case dropDormOutfit:
+		return strings.ToLower(row.HeadIcon)
 	case dropIslandDress:
 		// an atlas: IslandDressCard loads island/IslandDressIcon/<icon>
 		if row.Icon != "" {

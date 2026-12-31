@@ -138,6 +138,9 @@ export const dropTypes: { type: number; label: string }[] = [
   { type: 5, label: 'Furniture' },
   { type: 7, label: 'Skin' },
   { type: 8, label: 'Virtual item' },
+  { type: 27, label: 'Private Quarters gift' },
+  { type: 26, label: 'Private Quarters furniture' },
+  { type: 28, label: 'Private Quarters outfit' },
   { type: 41, label: 'Island item' },
   { type: 46, label: 'Island outfit' },
 ]

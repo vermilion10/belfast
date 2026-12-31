@@ -891,6 +891,11 @@ func (game *Game) handleTriggerTask(client *connection.Client, req *protobuf.CS_
 			reply.Task, err = tx.triggerBlueprintTask(req.GetId(), now)
 			return err
 		}
+		if group, ok := secretaryTaskGroups[req.GetId()]; ok {
+			var err error
+			reply.Task, err = tx.triggerSecretaryTask(req.GetId(), group)
+			return err
+		}
 		member, ok, err := guildMembership(ctx, tx.Queries, client.CommanderID)
 		if err != nil {
 			return err

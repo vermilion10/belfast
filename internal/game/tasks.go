@@ -48,7 +48,21 @@ const (
 	TaskSubSortieExp     = 1041 // ship EXP earned from sorties
 	TaskSubTechPoints    = 1050 // Fleet Technology points (absolute), target: nation id, 0 for all
 	TaskSubFinishTasks   = 90
+
+	TaskSubWinWithShip    = 18
+	TaskSubShipStar       = 33
+	TaskSubEnhanceShip    = 34
+	TaskSubFullLimitBreak = 35
+	TaskSubShipAffinity   = 1012
+	TaskSubShipLevel      = 1013
 )
+
+var taskShipSubTypes = map[uint32]bool{
+	TaskSubShipStar:       true,
+	TaskSubFullLimitBreak: true,
+	TaskSubShipAffinity:   true,
+	TaskSubShipLevel:      true,
+}
 
 // Sub types whose event carries the current value (a level, a total) rather
 // than an amount to add. Progress is counted by the server: neither the Lua
@@ -417,6 +431,13 @@ func acceptTasks(ctx context.Context, queries *db.Queries, commanderID uint32, i
 			continue
 		}
 		progress := initialProgress(config, counters)
+		if taskShipSubTypes[config.SubType] {
+			ships, err := queries.ListShipsByCommander(ctx, commanderID)
+			if err != nil {
+				return nil, err
+			}
+			progress = shipTaskValue(config, ships)
+		}
 		created, err := queries.CreateTask(ctx, db.CreateTaskParams{CommanderID: commanderID, TaskID: id, Progress: progress, AcceptTime: now})
 		if err != nil {
 			return nil, err
@@ -678,12 +699,21 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 	for _, row := range rows {
 		stored[[2]uint32{row.ActID, row.TaskID}] = row
 	}
-	for _, activity := range activities {
+	for i := range activities {
+		activity := &activities[i]
 		for i, task := range activity.tasks {
 			row := stored[[2]uint32{activity.id, task.taskID}]
 			activity.tasks[i].progress, activity.tasks[i].finished = row.Progress, row.Finished
 		}
-		finishedTasksProgress(activity)
+		finishedTasksProgress(*activity)
+		if !slices.ContainsFunc(activity.tasks, func(task activityTask) bool { return islandSignTask(task.taskID) }) {
+			continue
+		}
+		state, err := activityState(ctx, queries, commanderID, activityConfigs[activity.id])
+		if err != nil {
+			return err
+		}
+		islandSignTasks(activity, state.Data2, time.Now())
 	}
 	return nil
 }
@@ -954,13 +984,20 @@ func (game *Game) handleSubmitActivityTasks(client *connection.Client, req *prot
 		return client.Send(&protobuf.SC_20206{Result: result(errRefused)})
 	}
 	for _, task := range claimed {
-		if config, ok := taskConfigs[task.taskID]; !ok || task.finished || task.progress < config.TargetNum {
+		config, ok := taskConfigs[task.taskID]
+		reached := task.progress >= config.TargetNum || config.SubType == TaskSubEnterIsland
+		if !ok || task.finished || !reached {
 			return client.Send(&protobuf.SC_20206{Result: result(errRefused)})
 		}
 	}
 	reply := &protobuf.SC_20206{Result: result(nil)}
 	var removed *protobuf.ACT_TASK_LIST
 	err = game.tx(ctx, client, func(tx *Tx) (err error) {
+		if slices.ContainsFunc(claimed, func(task activityTask) bool { return islandSignTask(task.taskID) }) {
+			if err := tx.islandSignClaimed(req.GetActId(), time.Now()); err != nil {
+				return err
+			}
+		}
 		reply.AwardList, removed, err = tx.finishActivityTasks(req.GetActId(), claimed)
 		return err
 	})

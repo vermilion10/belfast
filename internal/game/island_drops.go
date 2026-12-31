@@ -61,6 +61,36 @@ func loadIslandDropData() error {
 	)
 }
 
+const islandItemExp = 2
+
+func (tx *Tx) redeemIslandExp(state *islandState, count uint32) error {
+	state.addIslandExp(count)
+	public := state.public()
+	for public.GetLevel() < islandMaxLevel {
+		need := islandLevels[public.GetLevel()].Exp
+		if public.GetExp() < need {
+			return nil
+		}
+		public.Exp = proto.Uint32(public.GetExp() - need)
+		if err := tx.islandLevelUp(state); err != nil {
+			return err
+		}
+	}
+	public.Exp = proto.Uint32(0)
+	return nil
+}
+
+func (tx *Tx) islandLevelUp(state *islandState) error {
+	public := state.public()
+	config := islandLevels[public.GetLevel()]
+	public.Level = proto.Uint32(public.GetLevel() + 1)
+	drops := islandItemDrops(config.Award, 1)
+	for _, ability := range gamedata.IDs(config.AbilityDrop) {
+		drops = addDrop(drops, dropTypeIslandAbility, ability, 1)
+	}
+	return tx.grantDrops(drops)
+}
+
 // isIslandDrop tells whether a drop type goes to the island.
 func isIslandDrop(kind uint32) bool {
 	return kind >= dropTypeIslandItem && kind <= dropTypeIslandCardDiy || kind == dropTypeIslandSeasonPt || kind == dropTypeTimestamp
@@ -144,6 +174,12 @@ func (tx *Tx) addIslandDrops(drops []*protobuf.DROPINFO) error {
 		id, count := drop.GetId(), drop.GetNumber()
 		switch drop.GetType() {
 		case dropTypeIslandItem:
+			if id == islandItemExp {
+				if err := tx.redeemIslandExp(state, count); err != nil {
+					return err
+				}
+				continue
+			}
 			obtained[id] += count
 			// told to the client as overflow when it doesn't fit
 			// (islandItemOverflows): the reply shares the drop

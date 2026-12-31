@@ -173,6 +173,9 @@ export const drop = {
   chatFrame: 15,
   spweapon: 21,
   skinTimed: 23,
+  dormFurniture: 26,
+  dormGift: 27,
+  dormOutfit: 28,
   islandItem: 41,
   islandDress: 46,
 } as const

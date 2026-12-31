@@ -47,6 +47,8 @@
     { key: 'research', label: 'Research' },
     { key: 'combat', label: 'Combat' },
     { key: 'backyard', label: 'Backyard' },
+    { key: 'island', label: 'Island' },
+    { key: 'identity', label: 'Identity' },
     { key: 'friends', label: 'Friends', count: summary?.counts.friends },
     { key: 'shops', label: 'Shops' },
     { key: 'activities', label: 'Activities' },

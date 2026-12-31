@@ -34,7 +34,7 @@
   // frames, augment modules (/catalog/all doesn't name them)
   const more = new Set<number>([drop.equip, drop.equipSkin, drop.iconFrame, drop.chatFrame, drop.spweapon])
   // granted once, no count
-  const single = new Set<number>([drop.skin, drop.iconFrame, drop.chatFrame])
+  const single = new Set<number>([drop.skin, drop.iconFrame, drop.chatFrame, drop.dormOutfit])
 
   // svelte-ignore state_referenced_locally
   let type = $state(kinds[0].type)

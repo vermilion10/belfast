@@ -560,6 +560,7 @@ func (game *Game) handleModShip(client *connection.Client, req *protobuf.CS_1201
 				return err
 			}
 		}
+		tx.event(TaskEvent{SubType: TaskSubEnhanceShip, Count: 1})
 		return tx.consumeShips(materials)
 	})
 	if err != nil && !refused(err) {

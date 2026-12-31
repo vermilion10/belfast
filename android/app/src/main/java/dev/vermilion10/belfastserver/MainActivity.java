@@ -46,6 +46,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -423,6 +424,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String PREF_CONSOLE = "console_open";
+    private static final String PREF_PACK_URL = "asset_pack_url";
 
     private void applyCompact() {
         int shown = typingCommand ? View.GONE : View.VISIBLE;
@@ -758,16 +760,63 @@ public class MainActivity extends Activity {
             toast("An asset pack is already being imported.");
             return;
         }
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*");
-        startActivityForResult(intent, REQUEST_ASSETS);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Import the asset pack")
+                .setItems(new CharSequence[]{"Choose a file", "Download from a URL"}, (dialog, which) -> {
+                    if (which == 0) {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*");
+                        startActivityForResult(intent, REQUEST_ASSETS);
+                    } else {
+                        askPackUrl();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
-    private void importAssetPack(Uri uri) {
+    private void askPackUrl() {
+        EditText urlField = field("https://example.com/assetpack.zip");
+        urlField.setSingleLine(true);
+        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setText(prefs.getString(PREF_PACK_URL, ""));
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(urlField);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Asset pack URL")
+                .setMessage("A direct link to the pack's zip file. Keep the app open until the import ends.")
+                .setView(box)
+                .setPositiveButton("Import", (dialog, which) -> importPackFrom(urlField.getText().toString().trim()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void importPackFrom(String address) {
+        URL url;
+        try {
+            url = new URL(address);
+        } catch (MalformedURLException e) {
+            url = null;
+        }
+        if (url == null || url.getHost().isEmpty() || !(url.getProtocol().equals("https") || url.getProtocol().equals("http"))) {
+            toast("Enter a full link that starts with https:// or http://.");
+            return;
+        }
+        prefs.edit().putString(PREF_PACK_URL, address).apply();
+        URL source = url;
+        importAssetPack("from " + url.getHost(), () -> new PackDownload(source));
+    }
+
+    private interface PackSource {
+        InputStream open() throws IOException;
+    }
+
+    private void importAssetPack(String origin, PackSource source) {
         importingAssets = true;
         toast("Importing the asset pack...");
-        BelfastService.log("Importing asset pack...");
+        BelfastService.log("Importing the asset pack " + origin + "...");
         new Thread(() -> {
             String result;
             try {
@@ -775,7 +824,7 @@ public class MainActivity extends Activity {
                 dir.mkdirs();
                 int count = 0;
                 byte[] buffer = new byte[64 * 1024];
-                try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                try (InputStream raw = source.open()) {
                     if (raw == null) {
                         throw new IOException("could not open the file");
                     }
@@ -799,12 +848,12 @@ public class MainActivity extends Activity {
                         }
                         count++;
                         if (count % 2000 == 0) {
-                            BelfastService.log("Asset pack: " + count + " bundles imported...");
+                            BelfastService.log("Asset pack: " + count + " bundles imported" + downloaded(raw) + "...");
                         }
                     }
                 }
                 if (count == 0) {
-                    result = "No bundles found. Pick a pack made by the assetpack tool.";
+                    result = "No bundles found. Use a pack made by the assetpack tool.";
                 } else {
                     result = "Asset pack imported: " + count + " bundles.";
                 }
@@ -820,6 +869,14 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private static String downloaded(InputStream source) {
+        if (!(source instanceof PackDownload) || ((PackDownload) source).length() <= 0) {
+            return "";
+        }
+        PackDownload download = (PackDownload) source;
+        return ", " + download.position() * 100 / download.length() + "% downloaded";
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -828,7 +885,7 @@ public class MainActivity extends Activity {
         }
         Uri uri = data.getData();
         if (requestCode == REQUEST_ASSETS) {
-            importAssetPack(uri);
+            importAssetPack("from a file", () -> getContentResolver().openInputStream(uri));
             return;
         }
         if (requestCode == REQUEST_LOG) {

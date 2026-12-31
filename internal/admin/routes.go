@@ -12,6 +12,7 @@ func (server *Server) registerAreas(api apiFunc) {
 	server.registerDock(api)
 	server.registerProgress(api)
 	server.registerLife(api)
+	server.registerProjects(api)
 	server.registerSocial(api)
 	server.registerWorld(api)
 	server.registerMeta(api)

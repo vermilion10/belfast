@@ -380,6 +380,12 @@ func (tx *Tx) island() (*islandState, error) {
 		state = newIsland(tx.commanderID, uint32(serverNow().Unix()))
 	}
 	tx.ownIsland = state
+	if held := state.islandItemCount(islandItemExp); held > 0 {
+		state.setIslandItem(islandItemExp, 0)
+		if err := tx.redeemIslandExp(state, held); err != nil {
+			return nil, err
+		}
+	}
 	return state, nil
 }
 

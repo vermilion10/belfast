@@ -13,7 +13,7 @@ var monthSignDrops [12][31][]uint32
 
 // loadSignInData reads the monthly sign-in drops and the 7-day login ones.
 func loadSignInData() error {
-	if err := gamedata.Load("activity_7_day_sign", &sevenDaySignConfigs)(); err != nil {
+	if err := gamedata.LoadAll(gamedata.Load("activity_7_day_sign", &sevenDaySignConfigs), loadActivityClaimData); err != nil {
 		return err
 	}
 	months, err := gamedata.Table[map[string]json.RawMessage]("activity_month_sign")

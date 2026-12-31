@@ -83,6 +83,13 @@ func (game *Game) commit(ctx context.Context, commanderID uint32, fn func(tx *Tx
 		if progress, err = game.applyTaskEvents(ctx, queries, commanderID, tx.events); err != nil {
 			return err
 		}
+		ships, err := tx.shipTaskProgress()
+		if err != nil {
+			return err
+		}
+		if ships != nil {
+			progress = append(progress, ships)
+		}
 		for _, fn := range tx.after {
 			if err := fn(); err != nil {
 				return err

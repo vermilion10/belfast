@@ -23,6 +23,8 @@
   import Combat from './pages/commander/Combat.svelte'
   import Backyard from './pages/commander/Backyard.svelte'
   import Friends from './pages/commander/Friends.svelte'
+  import Identity from './pages/commander/Identity.svelte'
+  import Island from './pages/commander/Island.svelte'
   import Shops from './pages/commander/Shops.svelte'
   import Activities from './pages/commander/Activities.svelte'
   import Archives from './pages/commander/Archives.svelte'
@@ -70,6 +72,8 @@
     ['/commanders/:id/research', Research],
     ['/commanders/:id/combat', Combat],
     ['/commanders/:id/backyard', Backyard],
+    ['/commanders/:id/island', Island],
+    ['/commanders/:id/identity', Identity],
     ['/commanders/:id/friends', Friends],
     ['/commanders/:id/shops', Shops],
     ['/commanders/:id/activities', Activities],

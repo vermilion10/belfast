@@ -93,6 +93,9 @@
             { type: drop.item, label: 'Item' },
             { type: drop.resource, label: 'Resource' },
             { type: drop.vitem, label: 'Virtual' },
+            { type: drop.dormGift, label: 'Private Quarters gift' },
+            { type: drop.dormFurniture, label: 'Private Quarters furniture' },
+            { type: drop.dormOutfit, label: 'Private Quarters outfit' },
             { type: drop.islandItem, label: 'Island item' },
             { type: drop.islandDress, label: 'Island outfit' },
           ]}

@@ -365,6 +365,7 @@ type battleShips struct {
 // affinity gained).
 func settleBattleShips(stats []*protobuf.STATISTICSINFO, byID map[uint32]db.Ship, exp func(db.Ship) uint32, win bool, flagship, mvp uint32) battleShips {
 	var result battleShips
+	groups := map[uint32]bool{}
 	for _, stat := range stats {
 		ship, ok := byID[stat.GetShipId()]
 		if !ok {
@@ -375,6 +376,10 @@ func settleBattleShips(stats []*protobuf.STATISTICSINFO, byID map[uint32]db.Ship
 		affinity := uint32(0)
 		if win {
 			affinity = battleAffinity(ship.ID == flagship, ship.ID == mvp)
+			if group := shipGroup(ship.TemplateID); !groups[group] {
+				groups[group] = true
+				result.events = append(result.events, TaskEvent{SubType: TaskSubWinWithShip, Target: group, Count: 1})
+			}
 		}
 		result.exps = append(result.exps, &protobuf.SHIP_EXP{
 			ShipId:   proto.Uint32(ship.ID),

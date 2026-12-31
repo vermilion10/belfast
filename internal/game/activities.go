@@ -341,6 +341,11 @@ func (game *Game) handleActivityOperation(client *connection.Client, req *protob
 			state.Data1List = append(days, today)
 			return queries.SaveActivity(ctx, db.SaveActivityParams(state))
 		})
+	case activityTypeLevelAward, activityTypeNPCCollection, activityTypeStoryAward, activityTypeBuySkinGiveGift:
+		err = game.tx(ctx, client, func(tx *Tx) (err error) {
+			reply.AwardList, err = tx.claimActivity(config, req.GetArg1(), now)
+			return err
+		})
 	case activityTypeTaskList:
 		// the tasks are pushed (SC_20003) before SC_11203
 		err = game.tx(ctx, client, func(tx *Tx) error {
